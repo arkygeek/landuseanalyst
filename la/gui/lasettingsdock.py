@@ -82,12 +82,15 @@ class LaSettingsDock(QgsDockWidget):
         theController.catchmentMessage.connect(self._onCatchmentMessage)
         theController.catchmentFinished.connect(self._onCatchmentFinished)
         theController.catchmentPreview.connect(self._onCatchmentPreview)
+        theController.landscapeStarted.connect(self.footer.setBusy)
+        theController.landscapeFinished.connect(self._onLandscapeFinished)
         theController.modelReplaced.connect(self._onModelReplaced)
         self.footer.pbnCalculate.clicked.connect(self.onCalculate)
         self.footer.pbnCancel.clicked.connect(theController.cancelCatchment)
         self.catchmentPanel.pickSeedToggled.connect(self._onPickSeedToggled)
 
         theController.mPluginBlockProvider = self.pluginBlock
+        theController.mGisContextProvider = self.gisContext
         self.updateSummary()
         myReady, myReason = theController.readiness()
         self.footer.setReady(myReady, myReason)
@@ -158,6 +161,25 @@ class LaSettingsDock(QgsDockWidget):
     def _onCatchmentFinished(self, theSuccess: bool, theText: str) -> None:
         self.footer.setIdle(theText)
         self._notify(theText, Qgis.Success if theSuccess else Qgis.Warning)
+
+    def _onLandscapeFinished(self, theSuccess: bool, theText: str, _theMeta=None) -> None:
+        self.footer.setIdle(theText)
+        self._notify(theText, Qgis.Success if theSuccess else Qgis.Warning)
+        if theSuccess and self.mIface is not None:
+            self.mIface.mapCanvas().refresh()
+
+    def gisContext(self) -> dict:
+        """Selected DEM/mask layer IDs and window size, even when Catchment search is unchecked."""
+        myPanel = self.catchmentPanel
+        myDem = myPanel.demLayer()
+        myCrop = myPanel.cboCommonCrop.currentLayer()
+        myGrazing = myPanel.cboCommonGrazing.currentLayer()
+        return {
+            "demLayerId": myDem.id() if myDem is not None else None,
+            "commonCropLayerId": myCrop.id() if myCrop is not None else None,
+            "commonGrazingLayerId": myGrazing.id() if myGrazing is not None else None,
+            "windowPixels": myPanel.sbWindowPixels.value() or None,
+        }
 
     def _onCatchmentPreview(self, theItem: str, thePath: str, theThreshold: float, theAchieved: float, theTarget: float) -> None:
         """Show / refresh the current iteration's mask in a transient 'Live Search' group."""

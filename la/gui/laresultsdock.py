@@ -10,8 +10,9 @@ from typing import List, Optional
 
 from qgis.PyQt.QtCore import QDir, QFile, QIODevice, Qt, QTextStream
 from qgis.PyQt.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QSplitter, QTabWidget, QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+    QLabel, QPushButton, QScrollArea, QSpinBox, QSplitter, QTabWidget, QTextBrowser,
+    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.gui import QgsDockWidget
 
@@ -88,9 +89,7 @@ class LaResultsDock(QgsDockWidget):
         self.seasonalView = QTextBrowser(self.tabs)
         self.seasonalView.setObjectName("textSeasonalAgronomy")
         self.tabs.addTab(self.seasonalView, "Seasonal & Agronomy")
-        self.landscapeView = QTextBrowser(self.tabs)
-        self.landscapeView.setObjectName("textAgenticLandscape")
-        self.tabs.addTab(self.landscapeView, "Landscape & Labor")
+        self.tabs.addTab(self._buildAgenticLandscapeTab(), "Landscape & Labor")
         self.tabs.addTab(self._buildHelpTab(), "Help")
         myLayout.addWidget(self.tabs, 1)
         self.setWidget(myContent)
@@ -101,6 +100,8 @@ class LaResultsDock(QgsDockWidget):
         theController.dietChanged.connect(self._onDietChanged)
         theController.calculationFinished.connect(self._onCalculationFinished)
         theController.catchmentFinished.connect(self._onCatchmentFinished)
+        theController.landscapeStarted.connect(self._onLandscapeStarted)
+        theController.landscapeFinished.connect(self._onLandscapeFinished)
         theController.settingsChanged.connect(self._updateEcho)
         self._onDietChanged(theController.mLastLabels)
         self._setExportsEnabled(False)
@@ -286,6 +287,148 @@ class LaResultsDock(QgsDockWidget):
             self, "Export report as PDF", self.mController.defaultExportFilename("pdf"), "PDF files (*.pdf)")
         if myPath:
             self.mController.exportPdf(myPath)
+
+    # ------------------------------------------------------------------
+    # Landscape & Labor interactive map tab (Stages 2–4)
+    # ------------------------------------------------------------------
+    def _buildAgenticLandscapeTab(self) -> QWidget:
+        myTab = QWidget(self.tabs)
+        myTab.setObjectName("tabAgenticLandscape")
+        myLayout = QVBoxLayout(myTab)
+        myLayout.setContentsMargins(4, 4, 4, 4)
+        myLayout.setSpacing(6)
+
+        myCard = QFrame(myTab)
+        myCard.setObjectName("frmLandscapeMapActions")
+        myCard.setStyleSheet(
+            "QFrame#frmLandscapeMapActions { border: 1px solid palette(mid); "
+            "border-radius: 6px; background: palette(base); }"
+        )
+        myCardLayout = QVBoxLayout(myCard)
+        myCardLayout.setContentsMargins(8, 6, 8, 6)
+        myCardLayout.setSpacing(5)
+
+        myHeader = QLabel("<b>Interactive Map Layers (Stages 2–4)</b>", myCard)
+        myCardLayout.addWidget(myHeader)
+
+        myBtnRow = QHBoxLayout()
+        myBtnRow.setSpacing(4)
+        self.pbnMapPatchwork = QPushButton("Map Patchwork", myCard)
+        self.pbnMapPatchwork.setObjectName("pbnMapPatchwork")
+        self.pbnMapPatchwork.setToolTip(
+            "Generate Stage 2 contour-aligned field parcels with household ownership and sown/fallow styling."
+        )
+        self.pbnMapInfrastructure = QPushButton("Canals & Paths", myCard)
+        self.pbnMapInfrastructure.setObjectName("pbnMapInfrastructure")
+        self.pbnMapInfrastructure.setToolTip(
+            "Generate Stage 3 gravity irrigation canals, farmer footpaths (erosion risk), and herd droveways."
+        )
+        self.pbnRunSimulation = QPushButton("Run Simulation", myCard)
+        self.pbnRunSimulation.setObjectName("pbnRunSimulation")
+        self.pbnRunSimulation.setToolTip(
+            "Run Stage 4 multi-generation tenure, soil-N, canal prestige, and satellite pastoral hamlet dynamics."
+        )
+        self.cboParcelStyle = QComboBox(myCard)
+        self.cboParcelStyle.setObjectName("cboParcelStyle")
+        self.cboParcelStyle.addItem("Style: Crop state", "state")
+        self.cboParcelStyle.addItem("Style: Soil N", "soil_n")
+        self.cboParcelStyle.addItem("Style: Conflict edge", "exposed_edge")
+        self.cboParcelStyle.addItem("Style: Tenure tier", "tenure_tier")
+        self.cboParcelStyle.setToolTip("Re-style the active generated parcel layer by attribute.")
+
+        for myW in (
+            self.pbnMapPatchwork,
+            self.pbnMapInfrastructure,
+            self.pbnRunSimulation,
+        ):
+            myBtnRow.addWidget(myW)
+        myBtnRow.addWidget(self.cboParcelStyle, 1)
+        myCardLayout.addLayout(myBtnRow)
+
+        mySimRow = QHBoxLayout()
+        mySimRow.setSpacing(6)
+        mySimRow.addWidget(QLabel("Simulation:", myCard))
+        self.sbSimYears = QSpinBox(myCard)
+        self.sbSimYears.setObjectName("sbSimYears")
+        self.sbSimYears.setRange(10, 200)
+        self.sbSimYears.setValue(60)
+        self.sbSimYears.setSuffix(" yr")
+        self.sbSimYears.setToolTip("Multi-year simulation horizon (years).")
+        mySimRow.addWidget(self.sbSimYears)
+
+        self.sbSimGrowth = QDoubleSpinBox(myCard)
+        self.sbSimGrowth.setObjectName("sbSimGrowth")
+        self.sbSimGrowth.setRange(-2.0, 8.0)
+        self.sbSimGrowth.setDecimals(1)
+        self.sbSimGrowth.setSingleStep(0.5)
+        self.sbSimGrowth.setValue(2.5)
+        self.sbSimGrowth.setSuffix(" %/yr")
+        self.sbSimGrowth.setToolTip("Annual demographic growth rate.")
+        mySimRow.addWidget(self.sbSimGrowth)
+
+        self.sbSimRadiusKm = QDoubleSpinBox(myCard)
+        self.sbSimRadiusKm.setObjectName("sbSimRadiusKm")
+        self.sbSimRadiusKm.setRange(0.20, 5.00)
+        self.sbSimRadiusKm.setDecimals(2)
+        self.sbSimRadiusKm.setSingleStep(0.10)
+        self.sbSimRadiusKm.setValue(0.90)
+        self.sbSimRadiusKm.setSuffix(" km")
+        self.sbSimRadiusKm.setToolTip("Arable-ring distance threshold before households bud satellite pastoral hamlets.")
+        mySimRow.addWidget(self.sbSimRadiusKm)
+        mySimRow.addStretch(1)
+        myCardLayout.addLayout(mySimRow)
+
+        self.lblLandscapeMapStatus = QLabel(
+            "Select a DEM (and optionally run Calculate) to generate styled patchwork, canal, and simulation layers.",
+            myCard,
+        )
+        self.lblLandscapeMapStatus.setObjectName("lblLandscapeMapStatus")
+        self.lblLandscapeMapStatus.setWordWrap(True)
+        self.lblLandscapeMapStatus.setStyleSheet("QLabel { color: palette(mid); font-size: 11px; }")
+        myCardLayout.addWidget(self.lblLandscapeMapStatus)
+        myLayout.addWidget(myCard)
+
+        self.landscapeView = QTextBrowser(myTab)
+        self.landscapeView.setObjectName("textAgenticLandscape")
+        myLayout.addWidget(self.landscapeView, 1)
+
+        self.pbnMapPatchwork.clicked.connect(lambda: self._launchLandscape("patchwork"))
+        self.pbnMapInfrastructure.clicked.connect(lambda: self._launchLandscape("infrastructure"))
+        self.pbnRunSimulation.clicked.connect(lambda: self._launchLandscape("simulation"))
+        self.cboParcelStyle.currentIndexChanged.connect(self._onParcelStyleChanged)
+        return myTab
+
+    def _setLandscapeButtonsEnabled(self, theFlag: bool) -> None:
+        for myBtn in (self.pbnMapPatchwork, self.pbnMapInfrastructure, self.pbnRunSimulation):
+            myBtn.setEnabled(theFlag)
+
+    def _launchLandscape(self, theStage: str) -> None:
+        myOpts = {
+            "parcelStyleMode": self.cboParcelStyle.currentData() or "state",
+            "simYears": int(self.sbSimYears.value()),
+            "simAnnualGrowthRate": float(self.sbSimGrowth.value()) / 100.0,
+            "simSatelliteRadiusKm": float(self.sbSimRadiusKm.value()),
+        }
+        self.mController.launchLandscapeStage(theStage, myOpts)
+
+    def _onLandscapeStarted(self, theText: str) -> None:
+        self._setLandscapeButtonsEnabled(False)
+        self.lblLandscapeMapStatus.setStyleSheet("QLabel { color: palette(text); font-size: 11px; }")
+        self.lblLandscapeMapStatus.setText(theText)
+
+    def _onLandscapeFinished(self, theSuccess: bool, theText: str, _theMeta=None) -> None:
+        self._setLandscapeButtonsEnabled(True)
+        myColor = "#2E7D32" if theSuccess else "#a33a2a"
+        self.lblLandscapeMapStatus.setStyleSheet(f"QLabel {{ color: {myColor}; font-size: 11px; }}")
+        self.lblLandscapeMapStatus.setText(theText)
+
+    def _onParcelStyleChanged(self, _theIndex: int) -> None:
+        myMode = self.cboParcelStyle.currentData() or "state"
+        myOk, myText = self.mController.restyleLastParcelLayer(myMode)
+        if self.mController.mLastParcelLayerId is not None or not myOk:
+            myColor = "#2E7D32" if myOk else "#a33a2a"
+            self.lblLandscapeMapStatus.setStyleSheet(f"QLabel {{ color: {myColor}; font-size: 11px; }}")
+            self.lblLandscapeMapStatus.setText(myText)
 
     # ------------------------------------------------------------------
     # Help (the 102 embedded field descriptions)

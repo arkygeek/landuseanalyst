@@ -160,11 +160,15 @@ class LaPatchworkParcelsAlgorithm(LaBaseAlgorithm):
         import numpy as np
         from osgeo import gdal
 
+        from la.gui.lalayerstyles import LaLayerStyles
         from la.lib import lascenarioio
         from la.lib.laagronomy import classifyCropGroup
         from la.lib.laparcels import tessellatePatchworkParcels
         from la.lib.laraster import _writeGeoTiff
         from la.lib.lautils import LaUtils
+        from la.processing.lastylepostprocessor import attachLayerStyle
+
+        self._mPostProcessors = []
 
         myDemLayer = self.parameterAsRasterLayer(theParameters, self.DEM, theContext)
         myCropLayer = self.parameterAsRasterLayer(theParameters, self.CROP_MASK, theContext)
@@ -360,5 +364,9 @@ class LaPatchworkParcelsAlgorithm(LaBaseAlgorithm):
                 0,
             )
             myOutputs[self.OUTPUT_STATES] = myStatesPath
+
+        attachLayerStyle(self, theContext, myDestination, LaLayerStyles.applyPatchworkParcelsStyle)
+        if myStatesPath:
+            attachLayerStyle(self, theContext, myStatesPath, LaLayerStyles.applyCropStateRasterStyle)
 
         return myOutputs

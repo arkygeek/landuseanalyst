@@ -64,6 +64,8 @@ class LaScenarioController(QObject):
     catchmentMessage     = pyqtSignal(str)
     catchmentFinished    = pyqtSignal(bool, str)
     catchmentPreview     = pyqtSignal(str, str, float, float, float)   # item, maskPath, threshold, achievedHa, targetHa
+    landscapeStarted     = pyqtSignal(str)
+    landscapeFinished    = pyqtSignal(bool, str, object)
     modelReplaced        = pyqtSignal()
     recentScenariosChanged = pyqtSignal()
 
@@ -74,11 +76,14 @@ class LaScenarioController(QObject):
         self.mSelectedCrops: Dict[str, str] = {}     # cropGuid -> cropParameterGuid
         self.mSelectedAnimals: Dict[str, str] = {}   # animalGuid -> animalParameterGuid
         self.mGisInputs: Optional[LaCatchmentInputs] = None
+        self.mGisContextProvider = None
         self.mLivePreview = True
         self.mLastLabels: Optional[LaDietLabels] = None
         self.mLastCalculationType = ""
         self.mLastCatchmentResults: Optional[LaCatchmentResults] = None
         self._mCatchmentTask = None
+        self._mLandscapeTask = None
+        self.mLastParcelLayerId: Optional[str] = None
         self.mScenarioPath: Optional[str] = None
         self.mPluginBlockProvider = None      # callable() -> dict, set by the settings dock
         self.mPendingPluginBlock: Dict = {}  # plugin block of the last loaded file, for the dock to apply
@@ -118,6 +123,7 @@ class LaScenarioController(QObject):
         self.mSelectedAnimals.clear()
         self.mLastLabels = None
         self.mLastCatchmentResults = None
+        self.mLastParcelLayerId = None
         self.mScenarioPath = None
         self.mPendingPluginBlock = {}
         self.modelReplaced.emit()
@@ -483,6 +489,112 @@ class LaScenarioController(QObject):
         self.catchmentFinished.emit(False, theText or "Catchment analysis was cancelled or failed.")
 
     # ------------------------------------------------------------------
+    # Agentic landscape spatial stages (Stages 2–4)
+    # ------------------------------------------------------------------
+    def _resolveGisContext(self) -> Dict:
+        if callable(self.mGisContextProvider):
+            try:
+                myCtx = dict(self.mGisContextProvider() or {})
+                if myCtx:
+                    return myCtx
+            except Exception as e:
+                LaUtils.debug.log(f"GIS context provider failed: {e}", "Warning")
+        if self.mGisInputs is not None:
+            return {
+                "demLayerId": self.mGisInputs.demLayerId,
+                "commonCropLayerId": self.mGisInputs.commonCropLayerId,
+                "commonGrazingLayerId": self.mGisInputs.commonGrazingLayerId,
+                "windowPixels": self.mGisInputs.windowPixels,
+            }
+        return {}
+
+    def launchLandscapeStage(self, theStage: str, theOptions: Optional[Dict] = None) -> bool:
+        """Submit Stage 2, 3, or 4 spatial generation to the QGIS task manager."""
+        from qgis.core import QgsApplication, QgsProject, QgsRasterLayer
+        from la.gui.lalandscapetask import LaLandscapeInputs, LaLandscapeTask
+
+        myCtx = self._resolveGisContext()
+        myDemId = myCtx.get("demLayerId")
+        myDemLayer = QgsProject.instance().mapLayer(myDemId) if myDemId else None
+        if not isinstance(myDemLayer, QgsRasterLayer) or not myDemLayer.isValid():
+            self.landscapeFinished.emit(
+                False,
+                "Select a DEM in Catchment search (or click 'Load Shuna demo layers') first.",
+                None,
+            )
+            return False
+
+        if self._mLandscapeTask is not None:
+            try:
+                self._mLandscapeTask.cancel()
+            except RuntimeError:
+                pass
+
+        myOpts = dict(theOptions or {})
+        myInputs = LaLandscapeInputs(
+            stage=theStage,
+            demLayerId=myDemId,
+            commonCropLayerId=myCtx.get("commonCropLayerId"),
+            commonGrazingLayerId=myCtx.get("commonGrazingLayerId"),
+            windowPixels=myCtx.get("windowPixels"),
+            parcelStyleMode=str(myOpts.get("parcelStyleMode", "state") or "state"),
+            simYears=int(myOpts.get("simYears", 60) or 60),
+            simAnnualGrowthRate=float(myOpts.get("simAnnualGrowthRate", 0.025)),
+            simSatelliteRadiusKm=float(myOpts.get("simSatelliteRadiusKm", 0.90) or 0.90),
+            seed=int(myOpts.get("seed", 42) or 42),
+        )
+
+        # Ensure model has the current scenario selections applied before snapshotting
+        self._applySelectionsToModel()
+        myTask = LaLandscapeTask(self.mModel, myInputs, self.mLastCatchmentResults)
+        myTask.completed.connect(self._onLandscapeCompleted)
+        myTask.failed.connect(self._onLandscapeTerminated)
+        myTask.taskTerminated.connect(lambda: self._onLandscapeTerminated(""))
+        self._mLandscapeTask = myTask
+
+        myLabels = {
+            "patchwork": "Generating patchwork field parcels…",
+            "infrastructure": "Routing canals, footpaths & droveways…",
+            "simulation": f"Running {myInputs.simYears}-year agentic simulation…",
+        }
+        QgsApplication.taskManager().addTask(myTask)
+        self.landscapeStarted.emit(myLabels.get(theStage, "Generating landscape layers…"))
+        return True
+
+    def _onLandscapeCompleted(self, theSummary: str, theMeta: dict) -> None:
+        self._mLandscapeTask = None
+        if isinstance(theMeta, dict) and theMeta.get("parcelLayerId"):
+            self.mLastParcelLayerId = theMeta["parcelLayerId"]
+        self.landscapeFinished.emit(True, theSummary, theMeta)
+
+    def _onLandscapeTerminated(self, theText: str = "") -> None:
+        if self._mLandscapeTask is None:
+            return
+        self._mLandscapeTask = None
+        self.landscapeFinished.emit(False, theText or "Landscape generation was cancelled or failed.", None)
+
+    def restyleLastParcelLayer(self, theMode: str) -> Tuple[bool, str]:
+        """Re-style the most recently generated parcel layer using ``theMode``."""
+        from qgis.core import QgsProject, QgsVectorLayer
+        from la.gui.lalayerstyles import LaLayerStyles
+
+        if not self.mLastParcelLayerId:
+            return False, "Generate a parcel map layer first."
+        myLayer = QgsProject.instance().mapLayer(self.mLastParcelLayerId)
+        if not isinstance(myLayer, QgsVectorLayer) or not myLayer.isValid():
+            self.mLastParcelLayerId = None
+            return False, "Generate a parcel map layer first."
+        if LaLayerStyles.applyPatchworkParcelsStyle(myLayer, theMode):
+            return True, f"Styled '{myLayer.name()}' by {theMode}."
+        if theMode == "soil_n":
+            return False, "Soil N is only computed by 'Run Simulation' (Stage 4)."
+        if theMode == "exposed_edge":
+            return False, "Exposed conflict edge is computed by 'Map Patchwork' / 'Canals & Paths' (Stages 2–3)."
+        if theMode == "tenure_tier":
+            return False, "Tenure tier is assigned in 'Map Patchwork' / 'Canals & Paths' (Stages 2–3)."
+        return False, f"Style mode '{theMode}' is unavailable for '{myLayer.name()}'."
+
+    # ------------------------------------------------------------------
     # Scenario files (*.lascenario.json)
     # ------------------------------------------------------------------
     _RECENT_KEY = "landuseAnalyst/recentScenarios"
@@ -520,6 +632,7 @@ class LaScenarioController(QObject):
         self.mSelectedAnimals = dict(myAnimals)
         self.mLastLabels = None
         self.mLastCatchmentResults = None
+        self.mLastParcelLayerId = None
         self.mPendingPluginBlock = dict(myPluginBlock)
         self.modelReplaced.emit()
         self.selectionChanged.emit()

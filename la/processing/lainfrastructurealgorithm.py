@@ -133,6 +133,7 @@ class LaMicroInfrastructureAlgorithm(LaBaseAlgorithm):
         import numpy as np
         from osgeo import gdal
 
+        from la.gui.lalayerstyles import LaLayerStyles
         from la.lib import lascenarioio
         from la.lib.laagronomy import classifyCropGroup
         from la.lib.lainfrastructure import analyzeMicroInfrastructure
@@ -140,6 +141,9 @@ class LaMicroInfrastructureAlgorithm(LaBaseAlgorithm):
         from la.lib.laraster import _writeGeoTiff
         from la.lib.lautils import LaUtils
         from la.processing.lapatchworkalgorithm import LaPatchworkParcelsAlgorithm
+        from la.processing.lastylepostprocessor import attachLayerStyle
+
+        self._mPostProcessors = []
 
         myDemLayer = self.parameterAsRasterLayer(theParameters, self.DEM, theContext)
         myCropLayer = self.parameterAsRasterLayer(theParameters, self.CROP_MASK, theContext)
@@ -392,6 +396,12 @@ class LaMicroInfrastructureAlgorithm(LaBaseAlgorithm):
                 0,
             )
             myOutputs[self.OUTPUT_TRAFFIC] = myTrafficPath
+
+        attachLayerStyle(self, theContext, myCanalDest, LaLayerStyles.applyCanalsStyle)
+        attachLayerStyle(self, theContext, myFootDest, LaLayerStyles.applyFootpathsStyle)
+        attachLayerStyle(self, theContext, myDroveDest, LaLayerStyles.applyDrovewaysStyle)
+        if myTrafficPath:
+            attachLayerStyle(self, theContext, myTrafficPath, LaLayerStyles.applyTrafficDensityStyle)
 
         theFeedback.setProgress(100)
         return myOutputs

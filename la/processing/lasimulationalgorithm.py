@@ -115,8 +115,12 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
         import numpy as np
         from osgeo import gdal
 
+        from la.gui.lalayerstyles import LaLayerStyles
         from la.lib.lasimulation import runAgenticSimulation
         from la.processing.lapatchworkalgorithm import LaPatchworkParcelsAlgorithm
+        from la.processing.lastylepostprocessor import attachLayerStyle
+
+        self._mPostProcessors = []
 
         myDemLayer = self.parameterAsRasterLayer(theParameters, self.DEM, theContext)
         myArableLayer = self.parameterAsRasterLayer(theParameters, self.ARABLE_MASK, theContext)
@@ -294,5 +298,7 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
             "ABANDONED_HAMLETS": int(myLast.mAbandonedHamlets),
             "FINAL_VULNERABLE_EDGE_KM": round(myLast.mVulnerableEdgeKm, 2),
         })
+        attachLayerStyle(self, theContext, myParcelDest, LaLayerStyles.applyPatchworkParcelsStyle)
+        attachLayerStyle(self, theContext, myHamletDest, LaLayerStyles.applyHamletsStyle)
         theFeedback.setProgress(100)
         return myOutputs
