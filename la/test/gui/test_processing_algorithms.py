@@ -40,7 +40,7 @@ def test_provider_lists_three_algorithms():
     from la.processing.algorithms import allAlgorithms
 
     myNames = sorted(a.name() for a in allAlgorithms())
-    assert myNames == ["catchment", "patchworkparcels", "thiessen", "walkingroutes", "xtent"]
+    assert myNames == ["catchment", "microinfrastructure", "patchworkparcels", "thiessen", "walkingroutes", "xtent"]
 
 
 @pytest.mark.usefixtures("qtApp")
@@ -212,6 +212,62 @@ def test_patchwork_parcels_on_shuna_window(tmp_path, shunaDemPath, repoRoot):
             "OUTPUT_PARCELS": "memory:",
         })
         assert myBlkRes["TOTAL_VULNERABLE_EDGE_KM"] < myScatRes["TOTAL_VULNERABLE_EDGE_KM"]
+    finally:
+        QgsProject.instance().removeMapLayer(myDemLayer.id())
+        QgsProject.instance().removeMapLayer(myCropLayer.id())
+
+
+@pytest.mark.usefixtures("qtApp", "sampleProfilesDir")
+def test_microinfrastructure_on_shuna_window(tmp_path, shunaDemPath, repoRoot):
+    pytest.importorskip("scipy")
+    from qgis.core import QgsProject, QgsRasterLayer
+    from la.processing.lainfrastructurealgorithm import LaMicroInfrastructureAlgorithm
+
+    myDemPath = str(tmp_path / "dem.tif")
+    myDs = gdal.Open(shunaDemPath)
+    myGt = myDs.GetGeoTransform()
+    myCol = int((SETTLEMENT_X - myGt[0]) / myGt[1]) - 75
+    myRow = int((SETTLEMENT_Y - myGt[3]) / myGt[5]) - 75
+    gdal.Translate(myDemPath, myDs, srcWin=[myCol, myRow, 150, 150], format="GTiff", outputType=gdal.GDT_Float32)
+    myDs = None
+
+    mySuitPath = str(tmp_path / "crop_mask.tif")
+    myDem = gdal.Open(myDemPath)
+    myElev = myDem.GetRasterBand(1).ReadAsArray()
+    myOut = gdal.GetDriverByName("GTiff").Create(mySuitPath, 150, 150, 1, gdal.GDT_Byte)
+    myOut.SetGeoTransform(myDem.GetGeoTransform())
+    myOut.SetProjection(myDem.GetProjection())
+    myOut.GetRasterBand(1).WriteArray((np.isfinite(myElev) & (myElev <= -100)).astype(np.uint8))
+    myOut = None
+    myDem = None
+
+    myDemLayer = QgsRasterLayer(myDemPath, "dem")
+    myCropLayer = QgsRasterLayer(mySuitPath, "crop_mask")
+    QgsProject.instance().addMapLayer(myDemLayer)
+    QgsProject.instance().addMapLayer(myCropLayer)
+    try:
+        myTrafficPath = str(tmp_path / "traffic.tif")
+        myScenarioPath = os.path.join(repoRoot, "la", "scenarios", "thesis", "shuna_chalcolithic_s01.lascenario.json")
+        myRes, myCtx = _run(LaMicroInfrastructureAlgorithm(), {
+            "INPUT_DEM": myDemLayer.id(),
+            "INPUT_CROP_MASK": myCropLayer.id(),
+            "INPUT_SETTLEMENT": f"{SETTLEMENT_X},{SETTLEMENT_Y} [EPSG:32636]",
+            "INPUT_SCENARIO": myScenarioPath,
+            "REGIME": 0,
+            "TARGET_PARCEL_HA": 1.0,
+            "OUTPUT_CANALS": "memory:",
+            "OUTPUT_FOOTPATHS": "memory:",
+            "OUTPUT_DROVEWAYS": "memory:",
+            "OUTPUT_TRAFFIC": myTrafficPath,
+        })
+        myCanals = myCtx.getMapLayer(myRes["OUTPUT_CANALS"])
+        myFootpaths = myCtx.getMapLayer(myRes["OUTPUT_FOOTPATHS"])
+        myDroveways = myCtx.getMapLayer(myRes["OUTPUT_DROVEWAYS"])
+        assert myCanals.featureCount() == myRes["CANAL_COUNT"] and myRes["CANAL_COUNT"] >= 1
+        assert myFootpaths.featureCount() == myRes["FOOTPATH_COUNT"] and myRes["FOOTPATH_COUNT"] > 10
+        assert myDroveways.featureCount() == myRes["DROVEWAY_COUNT"] and myRes["DROVEWAY_COUNT"] >= 3
+        assert os.path.exists(myTrafficPath)
+        assert int(gdal.Open(myTrafficPath).ReadAsArray().max()) >= 5
     finally:
         QgsProject.instance().removeMapLayer(myDemLayer.id())
         QgsProject.instance().removeMapLayer(myCropLayer.id())
