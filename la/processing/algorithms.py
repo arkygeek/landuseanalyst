@@ -16,6 +16,7 @@ def allAlgorithms() -> List[QgsProcessingAlgorithm]:
     myAlgorithms: List[QgsProcessingAlgorithm] = []
     for myModuleName, myClassName in (
         ("la.processing.lacatchmentalgorithm", "LaCatchmentAlgorithm"),
+        ("la.processing.lapatchworkalgorithm", "LaPatchworkParcelsAlgorithm"),
         ("la.processing.lathiessenalgorithm", "LaThiessenAlgorithm"),
         ("la.processing.laxtentalgorithm", "LaXtentAlgorithm"),
         ("la.processing.lawalkingroutesalgorithm", "LaWalkingRoutesAlgorithm"),
