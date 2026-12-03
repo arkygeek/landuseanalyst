@@ -26,6 +26,7 @@ _BLUE_PANEL_BG   = "#E6ECF5"   # light blue panel fill
 _GREEN_HEADER_BG  = "#5C7A4C"   # green section title (selections panel)
 _GREEN_PANEL_BG   = "#E0EAD5"
 _ORANGE_HEADER_BG = "#B85D19"   # warm terracotta header (wool / secondary products)
+_TEAL_HEADER_BG   = "#2E6F73"   # earthy teal header (landscape & labor / transhumance)
 _ROW_ALT         = "#F2F5FA"
 _SUBTOTAL_BG     = "#CFDBEF"
 _HEADER_TEXT     = "white"
@@ -1153,6 +1154,245 @@ def toHtmlAgronomyAndWool(model: "LaModel") -> str:
     return myHtml
 
 
+def _chartCropVulnerabilityAndTranshumance(theAgentic) -> str:
+    """Monthly annual/perennial vulnerability bars overlaid with transhumance pressure."""
+    from matplotlib.figure import Figure
+
+    myMonths = getattr(theAgentic, "mMonths", None) or []
+    if len(myMonths) != 12:
+        return f'<div style="color:{_MUTED}; font-style:italic;">No landscape & labor data.</div>'
+
+    myX = list(range(12))
+    myLabels = [m.mMonthName for m in myMonths]
+    myAnnualPct = [float(m.mAnnualVulnerability) * 100.0 for m in myMonths]
+    myPerennialPct = [float(m.mPerennialVulnerability) * 100.0 for m in myMonths]
+    myPressurePct = [float(m.mTranshumancePressure) * 100.0 for m in myMonths]
+
+    myFig = Figure(figsize=(6.8, 3.6), facecolor="white", dpi=100)
+    myAx = myFig.add_subplot(111)
+
+    for myIdx, myMonth in enumerate(myMonths):
+        if myMonth.mTranshumancePressure >= 0.55:
+            myAx.axvspan(myIdx - 0.45, myIdx + 0.45, color="#FFEBEE", alpha=0.75, zorder=0)
+
+    myAx.bar(
+        [x - 0.18 for x in myX],
+        myAnnualPct,
+        width=0.36,
+        color="#E65100",
+        alpha=0.80,
+        label="Annual crop vulnerability (%)",
+        zorder=2,
+    )
+    myAx.bar(
+        [x + 0.18 for x in myX],
+        myPerennialPct,
+        width=0.36,
+        color="#2E6F73",
+        alpha=0.72,
+        label="Perennial browsing vulnerability (%)",
+        zorder=2,
+    )
+    myAx.plot(
+        myX,
+        myPressurePct,
+        color="#B71C1C",
+        marker="o",
+        linewidth=2.2,
+        markersize=4.5,
+        label="Transhumance pressure (%)",
+        zorder=4,
+    )
+    myAx.axhline(
+        55.0,
+        color="#B71C1C",
+        linestyle="--",
+        linewidth=1.1,
+        alpha=0.85,
+        label="Transhumance threshold (55%)",
+        zorder=3,
+    )
+
+    myAx.set_xticks(myX)
+    myAx.set_xticklabels(myLabels, fontsize=8.5)
+    myAx.set_ylim(0.0, 108.0)
+    myAx.set_ylabel("Vulnerability / Pressure (%)", fontsize=8.5, color="#333333")
+    myAx.grid(axis="y", linestyle=":", alpha=0.5)
+    myAx.spines["top"].set_visible(False)
+    myAx.spines["right"].set_visible(False)
+    myAx.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.14),
+        ncol=2,
+        fontsize=7.5,
+        frameon=False,
+    )
+    myAx.set_title(
+        "Unfenced Crop Vulnerability & Monthly Transhumance Pressure",
+        fontsize=10,
+        fontweight="bold",
+        pad=10,
+    )
+    myFig.tight_layout()
+    return _figureToImgTag(myFig, theMaxWidthCss="100%")
+
+
+def toHtmlAgenticLandscape(model: "LaModel", theIncludeCharts: bool = True) -> str:
+    """Household, shepherd labor, unfenced crop-edge conflict, and transhumance HTML section."""
+    myAgentic = getattr(model, "mAgenticLandscape", None)
+    if myAgentic is None or not getattr(myAgentic, "mMonths", None):
+        myHtml = _sectionTitle("Landscape, Tenure & Transhumance (No Barbed Wire)", _TEAL_HEADER_BG)
+        myHtml += (
+            f'<p style="color:{_MUTED}; font-style:italic; padding:8px;">'
+            'Run a calculation to compute household/shepherd labor scaling, unfenced crop-edge conflict, '
+            'and seasonal transhumance pressure.</p>'
+        )
+        return myHtml
+
+    myHtml = _sectionTitle(
+        "Household Labor, Unfenced Crop Conflict & Transhumance Pressure (Stage 1)",
+        _TEAL_HEADER_BG,
+    )
+    myHtml += (
+        f'<p style="margin:6px 4px 10px 4px; font-size:9.5pt; color:#333;">'
+        f'{myAgentic.mSummaryNote}</p>'
+    )
+
+    # 1. Household, Parcel & Labor Summary
+    mySummaryRows = [
+        [
+            "Households & Workforce",
+            f"<b>{myAgentic.mHouseholds:,.1f} households</b> (at {myAgentic.mHouseholdSize:.1f} people/household) · "
+            f"~{myAgentic.mWorkingAdults:,.1f} working adults",
+        ],
+        [
+            "Arable Land per Household",
+            f"{myAgentic.mSownHaPerHousehold:.2f} ha sown / {myAgentic.mTotalCropHaPerHousehold:.2f} ha total cropland per household",
+        ],
+        [
+            "Manageable Field Parcels",
+            f"<b>{myAgentic.mTotalParcelCount:,} parcels</b> (~{myAgentic.mTargetParcelHa:.2f} ha each; "
+            f"{myAgentic.mAnnualParcelCount:,} annual + {myAgentic.mPerennialParcelCount:,} perennial; "
+            f"{myAgentic.mParcelsPerHousehold:.1f} parcels/household)",
+        ],
+        [
+            "Equivalent Arable Ring Radius",
+            f"{myAgentic.mArableRingRadiusKm:.2f} km (cultivated zone around settlement)",
+        ],
+        [
+            "Peak Pastoral Labor Demand",
+            f"<b>{myAgentic.mTotalPeakPastoralLabor:,.1f} workers</b> "
+            f"({myAgentic.mBaseHerdersRequired:,.1f} base herders + {myAgentic.mPeakVigilanceHerders:,.1f} peak crop-vigilance watchers; "
+            f"{myAgentic.mPastoralLaborSharePct:.1f}% of working adults; "
+            f"{myAgentic.mNonPastoralWorkingAdults:,.1f} adults free for tillage/crafts)",
+        ],
+        [
+            "Emergent Herding Regime",
+            f"<b>{myAgentic.mTranshumanceRegimeLabel}</b> "
+            f"(peak conflict in {myAgentic.mPeakConflictMonth}: {myAgentic.mPeakConflictScore:.2f}; "
+            + (
+                f"transhumance months: {', '.join(myAgentic.mTranshumanceMonths)}"
+                if myAgentic.mTranshumanceMonths
+                else "no months >= 0.55 transhumance threshold"
+            )
+            + ")",
+        ],
+    ]
+    myHtml += _styledTable(
+        ["Household / Landscape Metric", "Value"],
+        mySummaryRows,
+        theNumericFromColumn=2,
+        theHeaderColor=_TEAL_HEADER_BG,
+    )
+
+    # 2. Per-Species Herd Management Table
+    if myAgentic.mSpeciesSummaries:
+        mySpeciesRows = []
+        for myS in myAgentic.mSpeciesSummaries:
+            mySpeciesRows.append([
+                f"{myS.mAnimalName} ({myS.mSpeciesClass})",
+                f"{myS.mAdults:,.1f}",
+                f"{myS.mTotalHead:,.1f}",
+                f"{myS.mHeadPerHousehold:.2f}",
+                f"{myS.mShepherdCapacity:.0f}",
+                f"{myS.mBaseHerdersRequired:.1f}",
+                f"{myS.mBrowsingRisk:.2f}×",
+                f"{myS.mNaturalGrazingHa:,.1f}",
+            ])
+        myHtml += _sectionTitle("Per-Species Herd Management & Shepherd Scaling", _TEAL_HEADER_BG)
+        myHtml += _styledTable(
+            [
+                "Species", "Adults", "Total Head", "Head / HH",
+                "Head / Shepherd", "Base Herders", "Browsing Risk", "Nat. Grazing (ha)",
+            ],
+            mySpeciesRows,
+            theNumericFromColumn=1,
+            theHeaderColor=_TEAL_HEADER_BG,
+        )
+
+    # 3. Unfenced Crop-Edge ("No Barbed Wire") Regime Comparison Table
+    if myAgentic.mRegimeComparison:
+        myRegimeRows = []
+        for myR in myAgentic.mRegimeComparison:
+            myIsActive = myR.mRegimeKey == myAgentic.mFieldLayoutRegime
+            myLabel = f"<b>{myR.mRegimeLabel} (Active)</b>" if myIsActive else myR.mRegimeLabel
+            myRegimeRows.append([
+                myLabel,
+                f"{myR.mAnnualConflictPerimeterKm:,.1f}",
+                f"{myR.mPerennialPerimeterKm:,.1f}",
+                f"<b>{myR.mTotalConflictPerimeterKm:,.1f}</b>" if myIsActive else f"{myR.mTotalConflictPerimeterKm:,.1f}",
+                f"{myR.mPeakVigilanceHerders:,.1f}",
+                f"{myR.mRelativePerimeterPct:.1f}%",
+            ])
+        myHtml += _sectionTitle(
+            'Unfenced Crop-Edge ("No Barbed Wire") Tenure Regime Comparison',
+            _TEAL_HEADER_BG,
+        )
+        myHtml += _styledTable(
+            [
+                "Field Layout Regime", "Annual Edge (km)", "Perennial Edge (km)",
+                "Total Interface (km)", "Vigilance Watchers", "% of Scattered",
+            ],
+            myRegimeRows,
+            theNumericFromColumn=1,
+            theHeaderColor=_TEAL_HEADER_BG,
+        )
+
+    # 4. 12-Month Crop Vulnerability & Transhumance Schedule
+    myHtml += _sectionTitle("12-Month Crop Vulnerability & Transhumance Schedule", _TEAL_HEADER_BG)
+    if theIncludeCharts:
+        myImg = _chartCropVulnerabilityAndTranshumance(myAgentic)
+        myHtml += f'<div style="text-align:center; margin:8px 0;">{myImg}</div>'
+
+    myMonthRows = []
+    for myM in myAgentic.mMonths:
+        myIsTrans = myM.mTranshumancePressure >= 0.55
+        myStrategyCell = (
+            f"<b>{myM.mRecommendedStrategy}</b>"
+            if myIsTrans or myM.mRecommendedStrategy == "Valley Floor / Stubble"
+            else myM.mRecommendedStrategy
+        )
+        myMonthRows.append([
+            f"<b>{myM.mMonthName}</b>" if myIsTrans else myM.mMonthName,
+            f"{myM.mAnnualVulnerability * 100.0:.0f}%",
+            f"{myM.mPerennialVulnerability * 100.0:.0f}%",
+            f"{myM.mCombinedVulnerability * 100.0:.0f}%",
+            f"{myM.mVigilanceHerdersNeeded:,.1f}",
+            f"<b>{myM.mTranshumancePressure:.2f}</b>" if myIsTrans else f"{myM.mTranshumancePressure:.2f}",
+            myStrategyCell,
+        ])
+    myHtml += _styledTable(
+        [
+            "Month", "Annual Vuln.", "Perennial Vuln.", "Weighted Vuln.",
+            "Watchers Needed", "Transhumance Score", "Recommended Herd Location",
+        ],
+        myMonthRows,
+        theNumericFromColumn=1,
+        theHeaderColor=_TEAL_HEADER_BG,
+    )
+    return myHtml
+
+
 # ---------------------------------------------------------------------------
 # Full-report assembly — shared by the modal viewer and the PDF exporter
 # ---------------------------------------------------------------------------
@@ -1185,6 +1425,7 @@ def buildFullReportHtml(model: "LaModel", theCalculationType: str = "") -> str:
         + toHtmlHerdCharts(model)
         + toHtmlSeasonalCalendar(model, theIncludeCharts=True)
         + toHtmlAgronomyAndWool(model)
+        + toHtmlAgenticLandscape(model, theIncludeCharts=True)
         + "</body></html>"
     )
 
@@ -1238,6 +1479,9 @@ def toDict(model: "LaModel") -> Dict:
             "limitDairyPercent":      _safeAttr(model, "limitDairyPercent", 100),
             "enableLegumeFertility":  bool(getattr(model, "mEnableLegumeFertility", False)),
             "woolTargetKgPerPerson":  float(getattr(model, "mWoolTargetKgPerPerson", 0.0) or 0.0),
+            "householdSize":          float(getattr(model, "mHouseholdSize", 6.0) or 6.0),
+            "fieldLayoutRegime":      str(getattr(model, "mFieldLayoutRegime", "scattered") or "scattered"),
+            "targetParcelHa":         float(getattr(model, "mTargetParcelHa", 0.75) or 0.75),
         },
         "dietPortionPercent": {
             "plants":      _safeAttr(myDietLabels, "plantsPortionPct", 0),
@@ -1283,6 +1527,11 @@ def toDict(model: "LaModel") -> Dict:
         "seasonalCalendar": (
             model.mSeasonalCalendar.toDict()
             if getattr(model, "mSeasonalCalendar", None) is not None
+            else None
+        ),
+        "agenticLandscape": (
+            model.mAgenticLandscape.toDict()
+            if getattr(model, "mAgenticLandscape", None) is not None
             else None
         ),
     }

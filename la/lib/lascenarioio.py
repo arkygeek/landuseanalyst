@@ -124,6 +124,9 @@ def toDict(theModel: LaModel, theSelectedCrops: Dict[str, str], theSelectedAnima
     myDocument["plugin"].setdefault("specificLandEnergyType", theModel.mSpecificLandEnergyType.name)
     myDocument["plugin"]["enableLegumeFertility"] = bool(getattr(theModel, "mEnableLegumeFertility", False))
     myDocument["plugin"]["woolTargetKgPerPerson"] = float(getattr(theModel, "mWoolTargetKgPerPerson", 0.0) or 0.0)
+    myDocument["plugin"]["householdSize"] = float(getattr(theModel, "mHouseholdSize", 6.0) or 6.0)
+    myDocument["plugin"]["fieldLayoutRegime"] = str(getattr(theModel, "mFieldLayoutRegime", "scattered") or "scattered")
+    myDocument["plugin"]["targetParcelHa"] = float(getattr(theModel, "mTargetParcelHa", 0.75) or 0.75)
     if theResults:
         myDocument["results"] = theResults
     return myDocument
@@ -222,6 +225,10 @@ def fromDict(theDocument: Dict) -> Tuple[LaModel, Dict[str, str], Dict[str, str]
         myModel.mSpecificLandEnergyType = EnergyType[myEnergyName]
     myModel.mEnableLegumeFertility = bool(myPlugin.get("enableLegumeFertility", False))
     myModel.mWoolTargetKgPerPerson = max(0.0, float(myPlugin.get("woolTargetKgPerPerson", 0.0) or 0.0))
+    myModel.mHouseholdSize = max(2.0, min(20.0, float(myPlugin.get("householdSize", 6.0) or 6.0)))
+    myRegime = str(myPlugin.get("fieldLayoutRegime", "scattered") or "scattered").strip().lower()
+    myModel.mFieldLayoutRegime = myRegime if myRegime in ("scattered", "generational", "block_fallow") else "scattered"
+    myModel.mTargetParcelHa = max(0.10, min(5.0, float(myPlugin.get("targetParcelHa", 0.75) or 0.75)))
 
     mySelectedCrops = _resolveSelections(
         theDocument.get("crops") or [], LaUtils.getAvailableCrops(), LaUtils.getAvailableCropParameters(), "cropGuid")

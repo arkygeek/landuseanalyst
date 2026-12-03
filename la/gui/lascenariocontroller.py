@@ -217,6 +217,19 @@ class LaScenarioController(QObject):
         self.mModel.mWoolTargetKgPerPerson = max(0.0, float(theKgPerPerson))
         self._touched()
 
+    def setHouseholdSize(self, theSize: float) -> None:
+        self.mModel.mHouseholdSize = max(2.0, min(20.0, float(theSize)))
+        self._touched()
+
+    def setFieldLayoutRegime(self, theRegime: str) -> None:
+        from la.lib.laagentic import normalizeFieldLayoutRegime
+        self.mModel.mFieldLayoutRegime = normalizeFieldLayoutRegime(theRegime)
+        self._touched()
+
+    def setTargetParcelHa(self, theHa: float) -> None:
+        self.mModel.mTargetParcelHa = max(0.10, min(5.0, float(theHa)))
+        self._touched()
+
     # ------------------------------------------------------------------
     # Selections
     # ------------------------------------------------------------------
@@ -602,6 +615,17 @@ class LaScenarioController(QObject):
         except Exception as e:
             LaUtils.debug.log(f"Seasonal/Agronomy rendering failed: {e}", "Error")
             return f"<p>Seasonal & Agronomy view unavailable: {e}</p>"
+
+    def agenticLandscapeHtml(self) -> str:
+        from la.lib import lareports
+
+        if not self.hasResults():
+            return "<p>No results yet.</p>"
+        try:
+            return lareports.toHtmlAgenticLandscape(self.mModel, theIncludeCharts=True)
+        except Exception as e:
+            LaUtils.debug.log(f"Landscape & Labor rendering failed: {e}", "Error")
+            return f"<p>Landscape & Labor view unavailable: {e}</p>"
 
     def fullReportHtml(self) -> str:
         from la.lib import lareports

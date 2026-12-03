@@ -181,6 +181,12 @@ class LaModel(QObject, LaSerialisable, LaGuid):
         self.mWoolResult = None
         self.mSeasonalCalendar = None
 
+        # Agentic intra-catchment landscape diagnostics (Stage 1: non-spatial)
+        self.mHouseholdSize: float = 6.0
+        self.mFieldLayoutRegime: str = "scattered"
+        self.mTargetParcelHa: float = 0.75
+        self.mAgenticLandscape = None
+
         # Diet calculation properties
         self.mAnimalsMap: dict[str, str] = {} # Corresponds to mAnimalsMap in C++
         self.mCropsMap: dict = {} # Corresponds to mCropsMap in C++
@@ -794,6 +800,27 @@ class LaModel(QObject, LaSerialisable, LaGuid):
                 self.mWoolTargetKgPerPerson = 0.0
         else:
             self.mWoolTargetKgPerPerson = 0.0
+        myHouseholdText = myTopElement.firstChildElement("householdSize").text().strip()
+        if myHouseholdText:
+            try:
+                self.mHouseholdSize = max(2.0, min(20.0, float(myHouseholdText)))
+            except ValueError:
+                self.mHouseholdSize = 6.0
+        else:
+            self.mHouseholdSize = 6.0
+        myRegimeText = myTopElement.firstChildElement("fieldLayoutRegime").text().strip()
+        if myRegimeText in ("scattered", "generational", "block_fallow"):
+            self.mFieldLayoutRegime = myRegimeText
+        else:
+            self.mFieldLayoutRegime = "scattered"
+        myParcelText = myTopElement.firstChildElement("targetParcelHa").text().strip()
+        if myParcelText:
+            try:
+                self.mTargetParcelHa = max(0.10, min(5.0, float(myParcelText)))
+            except ValueError:
+                self.mTargetParcelHa = 0.75
+        else:
+            self.mTargetParcelHa = 0.75
         return True
 
     # ------------------------------------------------------------------
@@ -926,6 +953,9 @@ class LaModel(QObject, LaSerialisable, LaGuid):
         myString += f'  <herdSize>{self.mHerdSize}</herdSize>\n'
         myString += f'  <enableLegumeFertility>{1 if self.mEnableLegumeFertility else 0}</enableLegumeFertility>\n'
         myString += f'  <woolTargetKgPerPerson>{self.mWoolTargetKgPerPerson}</woolTargetKgPerPerson>\n'
+        myString += f'  <householdSize>{self.mHouseholdSize}</householdSize>\n'
+        myString += f'  <fieldLayoutRegime>{LaUtils.xmlEncode(self.mFieldLayoutRegime)}</fieldLayoutRegime>\n'
+        myString += f'  <targetParcelHa>{self.mTargetParcelHa}</targetParcelHa>\n'
         myString += '</model>\n'
         return myString
 

@@ -64,6 +64,40 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
             "and grazing area when breeding-herd wool falls short."
         )
         myForm.addRow("Wool target", self.sbWoolTarget)
+
+        self.sbHouseholdSize = QgsDoubleSpinBox(self)
+        self.sbHouseholdSize.setObjectName("sbHouseholdSize")
+        self.sbHouseholdSize.setRange(2.0, 20.0)
+        self.sbHouseholdSize.setSingleStep(0.5)
+        self.sbHouseholdSize.setDecimals(1)
+        self.sbHouseholdSize.setSuffix(" people")
+        self.sbHouseholdSize.setToolTip(
+            "Mean household size for disaggregating population into farming units and livestock per household "
+            "(thesis § 7.2 p. 364)."
+        )
+        myForm.addRow("Household size", self.sbHouseholdSize)
+
+        self.sbTargetParcelHa = QgsDoubleSpinBox(self)
+        self.sbTargetParcelHa.setObjectName("sbTargetParcelHa")
+        self.sbTargetParcelHa.setRange(0.10, 5.00)
+        self.sbTargetParcelHa.setSingleStep(0.25)
+        self.sbTargetParcelHa.setDecimals(2)
+        self.sbTargetParcelHa.setSuffix(" ha")
+        self.sbTargetParcelHa.setToolTip(
+            "Target manageable ard-plough field parcel size (ha) for patchwork edge-conflict estimates."
+        )
+        myForm.addRow("Target parcel size", self.sbTargetParcelHa)
+
+        self.cboFieldLayoutRegime = QComboBox(self)
+        self.cboFieldLayoutRegime.setObjectName("cboFieldLayoutRegime")
+        self.cboFieldLayoutRegime.addItem("Scattered patchwork", "scattered")
+        self.cboFieldLayoutRegime.addItem("Generational rings (thesis)", "generational")
+        self.cboFieldLayoutRegime.addItem("Block-fallowed (musha')", "block_fallow")
+        self.cboFieldLayoutRegime.setToolTip(
+            "Spatial crop–fallow layout used to compute unfenced ('no barbed wire') perimeter conflict "
+            "and herding vigilance demand."
+        )
+        myForm.addRow("Field layout", self.cboFieldLayoutRegime)
         myLayout.addLayout(myForm)
 
         self.cbEnableLegumeFertility = QCheckBox(
@@ -92,6 +126,11 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
         self.cboAreaUnits.currentIndexChanged.connect(lambda _i: self._pushCommonLand())
         self.cboEnergyType.currentIndexChanged.connect(self._onEnergyTypeChanged)
         self.sbWoolTarget.valueChanged.connect(lambda v: self._set(self.mController.setWoolTargetKgPerPerson, v))
+        self.sbHouseholdSize.valueChanged.connect(lambda v: self._set(self.mController.setHouseholdSize, v))
+        self.sbTargetParcelHa.valueChanged.connect(lambda v: self._set(self.mController.setTargetParcelHa, v))
+        self.cboFieldLayoutRegime.currentIndexChanged.connect(
+            lambda idx: self._set(self.mController.setFieldLayoutRegime, self.cboFieldLayoutRegime.itemData(idx))
+        )
         self.cbEnableLegumeFertility.toggled.connect(lambda v: self._set(self.mController.setEnableLegumeFertility, v))
         self.cbLivePreview.toggled.connect(self.mController.setLivePreview)
         self.pbnDeveloperConsole.clicked.connect(self._openDeveloperConsole)
@@ -129,6 +168,11 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
             self.cboAreaUnits.setCurrentText("Dunum" if myModel.mCommonLandAreaUnits == AreaUnits.Dunum else "Hectare")
             self.cboEnergyType.setCurrentText("TDN" if myModel.mSpecificLandEnergyType == EnergyType.TDN else "KCalories")
             self.sbWoolTarget.setValue(float(getattr(myModel, "mWoolTargetKgPerPerson", 0.0) or 0.0))
+            self.sbHouseholdSize.setValue(float(getattr(myModel, "mHouseholdSize", 6.0) or 6.0))
+            self.sbTargetParcelHa.setValue(float(getattr(myModel, "mTargetParcelHa", 0.75) or 0.75))
+            myRegime = str(getattr(myModel, "mFieldLayoutRegime", "scattered") or "scattered")
+            myRegimeIdx = self.cboFieldLayoutRegime.findData(myRegime)
+            self.cboFieldLayoutRegime.setCurrentIndex(myRegimeIdx if myRegimeIdx >= 0 else 0)
             self.cbEnableLegumeFertility.setChecked(bool(getattr(myModel, "mEnableLegumeFertility", False)))
             self.cbLivePreview.setChecked(self.mController.mLivePreview)
         finally:
