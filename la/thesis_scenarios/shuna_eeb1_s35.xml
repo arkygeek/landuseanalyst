@@ -234,7 +234,7 @@
   <fodderCalories>800</fodderCalories>
   <cropFodderEnergyType>KCalories</cropFodderEnergyType>
   <areaUnits>Hectare</areaUnits>
-  <imageFile>grapes.png</imageFile>
+  <imageFile>/tmp/.landuseAnalyst/images/grapes.png</imageFile>
 </crop>
 <cropParameter guid="4e49b609-95a3-51ec-a096-96cfac3a654f">
   <name>Grapes · Early EB I params</name>

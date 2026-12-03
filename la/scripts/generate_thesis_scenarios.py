@@ -90,8 +90,9 @@ LEB1 = PeriodInfo(
     pop_min=2000.0,
     pop_max=6000.0,
     animals={
-        "Sheep": 7.75,
-        "Goat": 7.75,
+        # Thesis Fig. 5.12 / §5.6.3 (caprines 15.5% = Sheep 5.92 + Goat 9.58)
+        "Sheep": 5.92,
+        "Goat": 9.58,
         "Cow": 78.87,
         "Pig": 5.63,
     },

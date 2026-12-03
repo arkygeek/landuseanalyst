@@ -171,7 +171,7 @@
   <fodderCalories>800</fodderCalories>
   <cropFodderEnergyType>KCalories</cropFodderEnergyType>
   <areaUnits>Hectare</areaUnits>
-  <imageFile>grapes.png</imageFile>
+  <imageFile>/tmp/.landuseAnalyst/images/grapes.png</imageFile>
 </crop>
 <cropParameter guid="0bacf22c-e584-534e-82ee-a1794f4e0d90">
   <name>Grapes · Late EB I params</name>
@@ -259,7 +259,7 @@
   <name>Sheep · Late EB I · with feed</name>
   <description>test scenario 1</description>
   <animal>f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6</animal>
-  <percentTameMeat>7.75</percentTameMeat>
+  <percentTameMeat>5.92</percentTameMeat>
   <useCommonGrazingLand>0</useCommonGrazingLand>
   <useSpecificGrazingLand>1</useSpecificGrazingLand>
   <fodderUse>1</fodderUse>
@@ -318,7 +318,7 @@
   <name>Goat · Late EB I · with feed</name>
   <description>Parameters for Goat</description>
   <animal>3b4c5d6e-7f8a-9b0c-1d2e-f3a4b5c6d7e8</animal>
-  <percentTameMeat>7.75</percentTameMeat>
+  <percentTameMeat>9.58</percentTameMeat>
   <useCommonGrazingLand>0</useCommonGrazingLand>
   <useSpecificGrazingLand>1</useSpecificGrazingLand>
   <fodderUse>1</fodderUse>
