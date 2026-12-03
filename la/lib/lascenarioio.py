@@ -122,6 +122,8 @@ def toDict(theModel: LaModel, theSelectedCrops: Dict[str, str], theSelectedAnima
     myDocument["plugin"].setdefault("commonLandValue", float(theModel.mCommonLandValue or 0.0))
     myDocument["plugin"].setdefault("commonLandAreaUnits", theModel.mCommonLandAreaUnits.name)
     myDocument["plugin"].setdefault("specificLandEnergyType", theModel.mSpecificLandEnergyType.name)
+    myDocument["plugin"]["enableLegumeFertility"] = bool(getattr(theModel, "mEnableLegumeFertility", False))
+    myDocument["plugin"]["woolTargetKgPerPerson"] = float(getattr(theModel, "mWoolTargetKgPerPerson", 0.0) or 0.0)
     if theResults:
         myDocument["results"] = theResults
     return myDocument
@@ -218,6 +220,8 @@ def fromDict(theDocument: Dict) -> Tuple[LaModel, Dict[str, str], Dict[str, str]
     myEnergyName = str(myPlugin.get("specificLandEnergyType", "KCalories"))
     if myEnergyName in EnergyType.__members__:
         myModel.mSpecificLandEnergyType = EnergyType[myEnergyName]
+    myModel.mEnableLegumeFertility = bool(myPlugin.get("enableLegumeFertility", False))
+    myModel.mWoolTargetKgPerPerson = max(0.0, float(myPlugin.get("woolTargetKgPerPerson", 0.0) or 0.0))
 
     mySelectedCrops = _resolveSelections(
         theDocument.get("crops") or [], LaUtils.getAvailableCrops(), LaUtils.getAvailableCropParameters(), "cropGuid")

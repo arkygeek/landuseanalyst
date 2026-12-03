@@ -897,8 +897,8 @@ class LaAnimal(QObject, LaSerialisable, LaGuid):
 
             # Dairy
             try:
-                myMilkText = myTopElement.firstChildElement("milk").text().lower()
-                self.mMilk = True if myMilkText == "true" else False
+                myMilkText = myTopElement.firstChildElement("milk").text().strip().lower()
+                self.mMilk = myMilkText in ("1", "true", "yes")
             except (AttributeError, ValueError):
                 self.mMilk = False
                 
@@ -919,8 +919,8 @@ class LaAnimal(QObject, LaSerialisable, LaGuid):
 
             # Fiber
             try:
-                fleece_text = myTopElement.firstChildElement("fleece").text().lower()
-                self.mFleece = fleece_text == "true"
+                fleece_text = myTopElement.firstChildElement("fleece").text().strip().lower()
+                self.mFleece = fleece_text in ("1", "true", "yes")
             except (AttributeError, ValueError):
                 self.mFleece = False
                 

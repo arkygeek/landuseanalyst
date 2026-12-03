@@ -1,0 +1,11 @@
+<crop guid="a8b9c0d1-e2f3-4567-89ab-cdef01234567">
+  <name>Grapes</name>
+  <description>Grapes (Vitis vinifera), perennial vine; fresh fruit yield of an unirrigated Early Bronze Age vineyard (~3000 kg/ha; ~690 kcal/kg fresh, consumed fresh, dried as raisins, or as wine)</description>
+  <cropYield>3000</cropYield>
+  <cropCalories>690</cropCalories>
+  <fodderProduction>0</fodderProduction>
+  <fodderCalories>800</fodderCalories>
+  <cropFodderEnergyType>KCalories</cropFodderEnergyType>
+  <areaUnits>Hectare</areaUnits>
+  <imageFile>grapes.png</imageFile>
+</crop>

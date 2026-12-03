@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 # Palette — keep close to the thesis figure
 _BLUE_HEADER_BG  = "#3B5A8C"   # dark blue title bars
 _BLUE_PANEL_BG   = "#E6ECF5"   # light blue panel fill
-_GREEN_HEADER_BG = "#5C7A4C"   # green section title (selections panel)
-_GREEN_PANEL_BG  = "#E0EAD5"
+_GREEN_HEADER_BG  = "#5C7A4C"   # green section title (selections panel)
+_GREEN_PANEL_BG   = "#E0EAD5"
+_ORANGE_HEADER_BG = "#B85D19"   # warm terracotta header (wool / secondary products)
 _ROW_ALT         = "#F2F5FA"
 _SUBTOTAL_BG     = "#CFDBEF"
 _HEADER_TEXT     = "white"
@@ -857,6 +858,302 @@ def toHtmlHerdCharts(model: "LaModel") -> str:
 
 
 # ---------------------------------------------------------------------------
+# 12-Month Seasonal Calendar (Thesis Fig. 5.11) + Agronomy & Wool Reports
+# ---------------------------------------------------------------------------
+def _chartRadialSeasonalCalendar(theCalendar) -> str:
+    """Radial 12-month agro-pastoral calendar inspired by Thesis Figure 5.11."""
+    import math
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Patch
+
+    myMonths = getattr(theCalendar, "mMonths", None) or []
+    if len(myMonths) != 12:
+        return f'<div style="color:{_MUTED}; font-style:italic;">No seasonal data.</div>'
+
+    myFig = Figure(figsize=(5.4, 5.4), facecolor="white", dpi=100)
+    myAx = myFig.add_subplot(111, projection="polar")
+    myAx.set_theta_zero_location("N")
+    myAx.set_theta_direction(-1)
+
+    myStep = 2.0 * math.pi / 12.0
+    myAngles = [i * myStep for i in range(12)]
+    myWidth = myStep * 0.94
+
+    # Concentric ring bands (outer -> inner):
+    #   Ring 3 (r=3.1..3.9): Crop Timeline (Sowing, Maintenance, Harvest, Stubble)
+    #   Ring 2 (r=2.1..2.9): Herd Lifecycle (Birthing, Weaning, Lactating, Gestating)
+    #   Ring 1 (r=1.1..1.9): Dairy Availability (Increasing, Full, Decreasing)
+    #   Inner curve (r=0.2..1.0): Normalized Monthly Pasture Bottleneck Pressure
+    myCropColors = []
+    myHerdColors = []
+    myDairyColors = []
+    for myM in myMonths:
+        myCP = set(myM.mCropPhases)
+        if "Harvest" in myCP:
+            myCropColors.append("#E65100")       # harvest orange
+        elif "Sowing" in myCP:
+            myCropColors.append("#8D6E63")       # sowing brown
+        elif "Stubble Grazing" in myCP:
+            myCropColors.append("#FBC02D")       # stubble gold
+        elif "Flowering" in myCP:
+            myCropColors.append("#66BB6A")       # spring flowering green
+        else:
+            myCropColors.append("#A5D6A7")       # growing / maintenance light green
+
+        myHP = set(myM.mHerdPhases)
+        if "Birthing" in myHP:
+            myHerdColors.append("#EC407A")       # birthing rose
+        elif "Weaning" in myHP:
+            myHerdColors.append("#AB47BC")       # weaning purple
+        elif "Breeding" in myHP:
+            myHerdColors.append("#FF7043")       # breeding coral
+        elif "Lactating" in myHP:
+            myHerdColors.append("#42A5F5")       # lactating blue
+        else:
+            myHerdColors.append("#78909C")       # gestating slate
+
+        if "Full Dairy" in myHP:
+            myDairyColors.append("#1E88E5")      # full dairy deep blue
+        elif "Increasing Dairy" in myHP:
+            myDairyColors.append("#90CAF9")      # rising dairy sky blue
+        elif "Decreasing Dairy" in myHP:
+            myDairyColors.append("#64B5F6")      # tapering dairy
+        else:
+            myDairyColors.append("#ECEFF1")      # dry / no surplus dairy
+
+    myCenters = [a + myStep * 0.5 for a in myAngles]
+    myAx.bar(myCenters, [0.80] * 12, width=myWidth, bottom=3.10, color=myCropColors, edgecolor="white", linewidth=1.0)
+    myAx.bar(myCenters, [0.80] * 12, width=myWidth, bottom=2.10, color=myHerdColors, edgecolor="white", linewidth=1.0)
+    myAx.bar(myCenters, [0.75] * 12, width=myWidth, bottom=1.15, color=myDairyColors, edgecolor="white", linewidth=1.0)
+
+    # Inner radial polygon of monthly effective pasture hectares needed (bottleneck radar)
+    myPastureHa = [float(m.mEffectivePastureHaNeeded) for m in myMonths]
+    myMaxHa = max(myPastureHa) if max(myPastureHa) > 0.0 else 1.0
+    myRadii = [0.20 + 0.85 * (h / myMaxHa) for h in myPastureHa]
+    myPolyAngles = myCenters + [myCenters[0]]
+    myPolyRadii = myRadii + [myRadii[0]]
+    myAx.plot(myPolyAngles, myPolyRadii, color="#C62828", linewidth=2.0)
+    myAx.fill(myPolyAngles, myPolyRadii, color="#EF5350", alpha=0.25)
+
+    # Mark peak bottleneck month
+    myPeakIdx = int(getattr(theCalendar, "mBottleneckMonthIndex", 0) or 0)
+    if 0 <= myPeakIdx < 12 and max(myPastureHa) > 0.0:
+        myAx.scatter([myCenters[myPeakIdx]], [myRadii[myPeakIdx]], color="#B71C1C", s=45, zorder=5)
+
+    myAx.set_xticks(myCenters)
+    myAx.set_xticklabels([m.mMonthName for m in myMonths], fontsize=9, fontweight="bold")
+    myAx.set_yticks([])
+    myAx.set_ylim(0.0, 4.15)
+    myAx.spines["polar"].set_color("#CFD8DC")
+
+    myLegendItems = [
+        Patch(facecolor="#8D6E63", label="Crop: Sowing"),
+        Patch(facecolor="#66BB6A", label="Crop: Growing/Flowering"),
+        Patch(facecolor="#E65100", label="Crop: Harvest"),
+        Patch(facecolor="#FBC02D", label="Crop: Stubble Open"),
+        Patch(facecolor="#EC407A", label="Herd: Birthing"),
+        Patch(facecolor="#42A5F5", label="Herd: Lactating"),
+        Patch(facecolor="#1E88E5", label="Dairy: Full (May–Jul)"),
+        Patch(facecolor="#EF5350", label="Inner: Pasture Pressure"),
+    ]
+    myAx.legend(
+        handles=myLegendItems,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.06),
+        ncol=2,
+        fontsize=7.5,
+        frameon=False,
+    )
+    myAx.set_title("12-Month Agro-Pastoral Timeline (Thesis Fig. 5.11)", fontsize=10, fontweight="bold", pad=12)
+    myFig.tight_layout()
+    return _figureToImgTag(myFig, theMaxWidthCss="100%")
+
+
+def _chartMonthlyFeedBalance(theCalendar) -> str:
+    """Stacked bar of monthly forage sources + secondary-axis bottleneck pasture ha."""
+    from matplotlib.figure import Figure
+
+    myMonths = getattr(theCalendar, "mMonths", None) or []
+    if len(myMonths) != 12:
+        return f'<div style="color:{_MUTED}; font-style:italic;">No seasonal data.</div>'
+
+    myX = list(range(12))
+    myLabels = [m.mMonthName for m in myMonths]
+    myFallow = [float(m.mFallowStubbleSupplyMCal) for m in myMonths]
+    myFodder = [float(m.mFodderSupplyMCal) for m in myMonths]
+    myPasture = [float(m.mNaturalPastureNeededMCal) for m in myMonths]
+    myEffHa = [float(m.mEffectivePastureHaNeeded) for m in myMonths]
+
+    myFig = Figure(figsize=(6.4, 4.3), facecolor="white", dpi=100)
+    myAx = myFig.add_subplot(111)
+
+    myBottomFodder = myFallow
+    myBottomPasture = [a + b for a, b in zip(myFallow, myFodder)]
+
+    myAx.bar(myX, myFallow, color="#FBC02D", label="Fallow & Stubble (MCal)")
+    myAx.bar(myX, myFodder, bottom=myBottomFodder, color="#8D6E63", label="Supplemental Fodder (MCal)")
+    myAx.bar(myX, myPasture, bottom=myBottomPasture, color="#66BB6A", label="Natural Pasture (MCal)")
+    myAx.set_xticks(myX)
+    myAx.set_xticklabels(myLabels, fontsize=8.5)
+    myAx.set_ylabel("Monthly Herd Feed (MCal)", fontsize=8.5, color="#333333")
+    myAx.grid(axis="y", linestyle=":", alpha=0.5)
+    myAx.spines["top"].set_visible(False)
+
+    myAx2 = myAx.twinx()
+    myAx2.plot(myX, myEffHa, color="#C62828", marker="o", linewidth=2.0, markersize=4.5, label="Seasonal Pasture Ha Needed")
+    myAx2.set_ylabel("Effective Pasture Area (ha)", fontsize=8.5, color="#C62828")
+    myAx2.tick_params(axis="y", labelcolor="#C62828", labelsize=8)
+    myAx2.spines["top"].set_visible(False)
+
+    myPeakIdx = int(getattr(theCalendar, "mBottleneckMonthIndex", 0) or 0)
+    if 0 <= myPeakIdx < 12 and myEffHa[myPeakIdx] > 0.0:
+        myAx2.annotate(
+            f"Peak: {myLabels[myPeakIdx]} ({myEffHa[myPeakIdx]:,.0f} ha)",
+            xy=(myPeakIdx, myEffHa[myPeakIdx]),
+            xytext=(0, 8),
+            textcoords="offset points",
+            ha="center",
+            fontsize=8,
+            fontweight="bold",
+            color="#B71C1C",
+        )
+
+    myH1, myL1 = myAx.get_legend_handles_labels()
+    myH2, myL2 = myAx2.get_legend_handles_labels()
+    myAx.legend(myH1 + myH2, myL1 + myL2, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, fontsize=7.5, frameon=False)
+    myAx.set_title("Monthly Livestock Feed Balance & Seasonal Bottleneck", fontsize=10, fontweight="bold", pad=10)
+    myFig.tight_layout()
+    return _figureToImgTag(myFig, theMaxWidthCss="100%")
+
+
+def toHtmlSeasonalCalendar(model: "LaModel", theIncludeCharts: bool = True) -> str:
+    """12-Month Seasonal Calendar (Thesis Fig. 5.11) section: charts + bottleneck table."""
+    myCal = getattr(model, "mSeasonalCalendar", None)
+    if myCal is None or not getattr(myCal, "mMonths", None):
+        myHtml = _sectionTitle("12-Month Seasonal Calendar (Thesis Fig. 5.11)")
+        myHtml += (
+            f'<p style="color:{_MUTED}; font-style:italic; padding:8px;">'
+            'Run a calculation to compute the 12-month agro-pastoral timeline and seasonal feed bottlenecks.</p>'
+        )
+        return myHtml
+
+    myHtml = _sectionTitle("12-Month Seasonal Calendar & Feed Bottlenecks (Thesis Fig. 5.11)")
+    myHtml += (
+        f'<p style="margin:6px 4px 10px 4px; font-size:9.5pt; color:#333;">'
+        f'{myCal.mSummaryNote}</p>'
+    )
+
+    myKpiRows = [
+        ["Peak Bottleneck Month", f"<b>{myCal.mBottleneckMonth}</b> ({myCal.mBottleneckPastureHa:,.1f} effective ha vs. {myCal.mSteadyStatePastureHa:,.1f} ha annual mean · {myCal.mPeakToSteadyStateRatio:.2f}×)"],
+        ["Stubble–Lactation Overlap (Jun–Sep)", f"<b>{myCal.mStubbleLactationOverlapPct:.1f}%</b> of lactating-herd feed demand coincides with post-harvest stubble access"],
+        ["Peak Dairy Availability", f"<b>{myCal.mPeakDairyMonth}</b> ({myCal.mPeakDairyMCal:,.1f} MCal/mo; annual total {myCal.mAnnualDairyMCal:,.1f} MCal)"],
+        ["Annual Forage Partition", f"Demand {myCal.mAnnualDemandMCal:,.1f} MCal = Fallow/Stubble {myCal.mAnnualFallowSupplyMCal:,.1f} + Fodder {myCal.mAnnualFodderSupplyMCal:,.1f} + Natural Pasture {myCal.mAnnualPastureMCal:,.1f} MCal"],
+    ]
+    myHtml += _styledTable(
+        ["Seasonal Diagnostic", "Value"],
+        myKpiRows,
+        ["left", "left"],
+    )
+
+    if theIncludeCharts:
+        myRadialImg = _chartRadialSeasonalCalendar(myCal)
+        myBalanceImg = _chartMonthlyFeedBalance(myCal)
+        myHtml += (
+            '<table width="100%" cellpadding="8" cellspacing="0" border="0" style="margin-top:8px;">'
+            '<tr>'
+            f'<td align="center" valign="top" width="48%">{myRadialImg}</td>'
+            f'<td align="center" valign="top" width="52%">{myBalanceImg}</td>'
+            '</tr></table>'
+        )
+
+    myRows = []
+    for myM in myCal.mMonths:
+        myIsPeak = (myM.mMonthIndex == myCal.mBottleneckMonthIndex and myM.mEffectivePastureHaNeeded > 0.0)
+        myMonthLabel = f"<b>{myM.mMonthName} ★</b>" if myIsPeak else myM.mMonthName
+        myRows.append([
+            myMonthLabel,
+            ", ".join(myM.mCropPhases[:2]) or "—",
+            f"{myM.mTotalDemandMCal:,.1f}",
+            f"{myM.mFallowStubbleSupplyMCal:,.1f}",
+            f"{myM.mFodderSupplyMCal:,.1f}",
+            f"{myM.mNaturalPastureNeededMCal:,.1f}",
+            f"{myM.mPastureProductivityIndex:.2f}×",
+            f"<b>{myM.mEffectivePastureHaNeeded:,.1f}</b>" if myIsPeak else f"{myM.mEffectivePastureHaNeeded:,.1f}",
+            f"{myM.mDairyAvailableMCal:,.1f}",
+        ])
+    myHtml += _styledTable(
+        [
+            "Month", "Crop Phase", "Demand (MCal)", "Fallow/Stubble",
+            "Fodder", "Pasture (MCal)", "Pasture Index", "Eff. Pasture (ha)", "Dairy (MCal)",
+        ],
+        myRows,
+        ["left", "left", "right", "right", "right", "right", "right", "right", "right"],
+    )
+    return myHtml
+
+
+def toHtmlAgronomyAndWool(model: "LaModel") -> str:
+    """Legume soil-fertility rotation (§ 5.5) and Wool/fibre production (§ 4.2.4) tables."""
+    myHtml = ""
+    mySoil = getattr(model, "mSoilFertility", None)
+    if mySoil is not None:
+        myHtml += _sectionTitle("Legume Nitrogen Fixation & Soil-Fertility Rotation (Thesis § 5.5)", _GREEN_HEADER_BG)
+        myFeedbackLabel = (
+            f"Active (cereal fallow multiplier = {mySoil.mEffectiveCerealFallowFactor:.2f}×)"
+            if mySoil.mFeedbackEnabled
+            else "Diagnostic only (enable in Advanced panel to adjust cereal fallow)"
+        )
+        mySoilRows = [
+            ["Soil Nitrogen Status", f"<b>{mySoil.mRiskLevel}</b>"],
+            ["Rotation Feedback Mode", myFeedbackLabel],
+            ["Annual Sown Cropland", f"{mySoil.mAnnualCropSownHa:,.2f} ha (Legumes: {mySoil.mLegumeSownHa:,.2f} ha [{mySoil.mLegumeSharePct:.1f}%] · Cereals: {mySoil.mCerealSownHa:,.2f} ha [{mySoil.mCerealSharePct:.1f}%])"],
+            ["Perennial Crops & Total Fallow", f"Perennials: {mySoil.mPerennialSownHa:,.2f} ha · Rested Fallow: {mySoil.mTotalFallowHa:,.2f} ha"],
+            ["Estimated Biological N Fixed (Legumes)", f"+{mySoil.mEstimatedNitrogenFixedKg:,.0f} kg N/yr"],
+            ["Fallow Mineralisation Credit", f"+{mySoil.mEstimatedFallowNitrogenCreditKg:,.0f} kg N/yr"],
+            ["Estimated Cereal N Export", f"-{mySoil.mEstimatedCerealNitrogenExportKg:,.0f} kg N/yr"],
+            ["Net Settlement N Balance", f"<b>{mySoil.mNitrogenBalanceKg:+,.0f} kg N/yr</b> ({mySoil.mNitrogenBalanceKgPerCerealHa:+.1f} kg N per cereal ha)"],
+        ]
+        myHtml += _styledTable(["Agronomic Metric", "Value"], mySoilRows, ["left", "left"])
+        if mySoil.mSummaryNote:
+            myHtml += f'<p style="margin:4px 4px 10px 4px; font-size:9.2pt; color:#333;">{mySoil.mSummaryNote}</p>'
+
+    myWool = getattr(model, "mWoolResult", None)
+    if myWool is not None:
+        myHtml += _sectionTitle("Wool / Fibre Production & Wether-Flock Trade-Off (Thesis § 4.2.4)", _ORANGE_HEADER_BG)
+        myWoolSummaryRows = [
+            ["Textile Sufficiency", f"<b>{myWool.mTextileSufficiencyStatus}</b>"],
+            ["Byproduct Wool (Breeding Adults)", f"{myWool.mTotalByproductWoolKg:,.1f} kg/yr ({myWool.mByproductWoolKgPerPerson:.2f} kg/person/yr)"],
+            ["Wool Target Setting", f"{myWool.mTargetWoolKgPerPerson:.2f} kg/person/yr ({myWool.mTargetWoolTotalKg:,.1f} kg/yr total)" if myWool.mTargetWoolKgPerPerson > 0 else "0.00 kg/person/yr (byproduct accounting only)"],
+            ["Dedicated Wool Wethers Added", f"{myWool.mTotalDedicatedWethers:,.1f} head (+{myWool.mTotalWetherWoolKg:,.1f} kg/yr wool · +{myWool.mTotalExtraFeedMCal:,.1f} MCal · +{myWool.mTotalExtraGrazingHa:,.2f} ha pasture)"],
+            ["Total Annual Wool Output", f"<b>{myWool.mTotalWoolKg:,.1f} kg/yr</b> ({myWool.mTotalWoolKgPerPerson:.2f} kg/person/yr)"],
+        ]
+        myHtml += _styledTable(["Wool / Fibre Metric", "Value"], myWoolSummaryRows, ["left", "left"])
+
+        mySpeciesRows = []
+        for myItem in myWool.mByAnimal.values():
+            mySpeciesRows.append([
+                myItem.mAnimalName,
+                "Yes" if myItem.mProducesFleece else "No",
+                f"{myItem.mFleeceWeightKgPerHead:.2f}",
+                f"{myItem.mBreedingAdults:,.1f}",
+                f"{myItem.mByproductWoolKg:,.1f}",
+                f"{myItem.mDedicatedWethers:,.1f}",
+                f"{myItem.mTotalWoolKg:,.1f}",
+                f"{myItem.mExtraGrazingHa:,.2f}",
+            ])
+        if mySpeciesRows:
+            myHtml += _styledTable(
+                ["Species", "Fleece?", "kg/head/yr", "Adults", "Byproduct (kg)", "Wethers", "Total Wool (kg)", "Extra Pasture (ha)"],
+                mySpeciesRows,
+                ["left", "center", "right", "right", "right", "right", "right", "right"],
+            )
+        for myWarn in myWool.mWarnings:
+            myHtml += f'<p style="margin:4px 4px 6px 4px; font-size:9pt; color:#B71C1C;"><b>Note:</b> {myWarn}</p>'
+
+    return myHtml
+
+
+# ---------------------------------------------------------------------------
 # Full-report assembly — shared by the modal viewer and the PDF exporter
 # ---------------------------------------------------------------------------
 def buildFullReportHtml(model: "LaModel", theCalculationType: str = "") -> str:
@@ -886,6 +1183,8 @@ def buildFullReportHtml(model: "LaModel", theCalculationType: str = "") -> str:
         + toHtmlAreaAnimalTargets(model)
         + toHtmlHectaresLand(model)
         + toHtmlHerdCharts(model)
+        + toHtmlSeasonalCalendar(model, theIncludeCharts=True)
+        + toHtmlAgronomyAndWool(model)
         + "</body></html>"
     )
 
@@ -937,6 +1236,8 @@ def toDict(model: "LaModel") -> Dict:
             "includeDairy":           bool(getattr(model, "includeDairy", False)),
             "limitDairy":             bool(getattr(model, "limitDairy", False)),
             "limitDairyPercent":      _safeAttr(model, "limitDairyPercent", 100),
+            "enableLegumeFertility":  bool(getattr(model, "mEnableLegumeFertility", False)),
+            "woolTargetKgPerPerson":  float(getattr(model, "mWoolTargetKgPerPerson", 0.0) or 0.0),
         },
         "dietPortionPercent": {
             "plants":      _safeAttr(myDietLabels, "plantsPortionPct", 0),
@@ -969,6 +1270,21 @@ def toDict(model: "LaModel") -> Dict:
             "calorieKcal":  _resolveAnimals(getattr(myDietLabels, "mAnimalCalorieKcalMap", {})),
             "herd":         _resolveAnimals(getattr(model, "mAnimalHerdMap", {})),
         },
+        "soilFertility": (
+            model.mSoilFertility.toDict()
+            if getattr(model, "mSoilFertility", None) is not None
+            else None
+        ),
+        "wool": (
+            model.mWoolResult.toDict()
+            if getattr(model, "mWoolResult", None) is not None
+            else None
+        ),
+        "seasonalCalendar": (
+            model.mSeasonalCalendar.toDict()
+            if getattr(model, "mSeasonalCalendar", None) is not None
+            else None
+        ),
     }
 
 

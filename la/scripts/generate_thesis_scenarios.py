@@ -19,6 +19,12 @@ from la.lib.lamodel import LaModel
 from la.lib.lacropparameter import LaCropParameter
 from la.lib.laanimalparameter import LaAnimalParameter
 from la.lib.lautils import LaUtils
+from la.lib.lacrop import LaCrop
+
+# Period-specific crops that are not part of the Chalcolithic sample library
+# (e.g. Grapes, first attested in the Early EB I at Shuna; thesis Fig. 5.10).
+PERIOD_PROFILES_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "testData", "periodProfiles"))
 
 # Define Periods
 class PeriodInfo:
@@ -65,13 +71,15 @@ EEB1 = PeriodInfo(
         "Pig": 39.62,
     },
     crops={
-        "Horse Bean": 0.81,
+        # Thesis Fig. 5.10 (Early EB I column)
+        "Horse Bean": 0.52,
         "Einkorn": 1.54,
-        "Emmer": 44.00,
-        "Lentils": 32.00,
-        "Peas": 11.79,
+        "Emmer": 44.11,
+        "Lentils": 31.80,
+        "Peas": 3.59,
         "Olives": 3.58,
-        "Bitter Vetch": 0.13,
+        "Grapes": 8.20,
+        "Bitter Vetch": 0.51,
         "Barley": 6.15,
     }
 )
@@ -88,13 +96,12 @@ LEB1 = PeriodInfo(
         "Pig": 5.63,
     },
     crops={
-        "Horse Bean": 1.00,
+        # Thesis Fig. 5.10 (Late EB I column; no Horse Bean, Peas or Bitter Vetch)
         "Einkorn": 11.79,
-        "Emmer": 46.00,
+        "Emmer": 46.66,
         "Lentils": 4.13,
-        "Peas": 15.38,
-        "Olives": 4.69,
-        "Bitter Vetch": 1.12,
+        "Olives": 6.15,
+        "Grapes": 15.38,
         "Barley": 15.89,
     }
 )
@@ -118,6 +125,14 @@ def generate_scenarios():
     # Load baseline crops and animals from the user settings directory
     available_crops = LaUtils.getAvailableCrops()
     available_animals = LaUtils.getAvailableAnimals()
+    myExtraCropDir = os.path.join(PERIOD_PROFILES_DIR, "cropProfiles")
+    if os.path.isdir(myExtraCropDir):
+        for myName in sorted(os.listdir(myExtraCropDir)):
+            if myName.endswith(".xml"):
+                myCrop = LaCrop()
+                with open(os.path.join(myExtraCropDir, myName), "r") as f:
+                    if myCrop.fromXml(f.read()):
+                        available_crops[myCrop.guid] = myCrop
 
     print(f"Loaded {len(available_crops)} crops and {len(available_animals)} animals from system.")
 
@@ -140,14 +155,17 @@ def generate_scenarios():
             
             # Find default crop parameter for this crop
             baseline_param = None
-            crop_param_dir = LaUtils.userCropParameterProfilesDirPath()
-            for filename in os.listdir(crop_param_dir):
-                if filename.endswith(".xml"):
-                    param = LaCropParameter()
-                    with open(os.path.join(crop_param_dir, filename), "r") as f:
-                        if param.fromXml(f.read()) and param.cropGuid == crop.guid:
-                            baseline_param = param
-                            break
+            for crop_param_dir in (LaUtils.userCropParameterProfilesDirPath(),
+                                   os.path.join(PERIOD_PROFILES_DIR, "cropParameterProfiles")):
+                if not os.path.isdir(crop_param_dir) or baseline_param is not None:
+                    continue
+                for filename in sorted(os.listdir(crop_param_dir)):
+                    if filename.endswith(".xml"):
+                        param = LaCropParameter()
+                        with open(os.path.join(crop_param_dir, filename), "r") as f:
+                            if param.fromXml(f.read()) and param.cropGuid == crop.guid:
+                                baseline_param = param
+                                break
             
             if baseline_param is None:
                 print(f"Warning: Baseline parameter for crop '{crop_name}' not found. Creating a blank one.")

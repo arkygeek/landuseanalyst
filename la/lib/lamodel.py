@@ -170,6 +170,16 @@ class LaModel(QObject, LaSerialisable, LaGuid):
         self.mFallowMCalPool = 0.0
         self.mFallowMCalAllocated = 0.0
         self.mFallowMCalResidual = 0.0
+        self.mAnimalTotalFeedMCalMap: Dict[str, float] = {}
+        self.mAnimalFodderMCalMap: Dict[str, float] = {}
+
+        # Agronomic & secondary-product extensions (opt-in; defaults preserve
+        # 100% bit-exact parity with the 2010 thesis golden numbers).
+        self.mEnableLegumeFertility: bool = False
+        self.mWoolTargetKgPerPerson: float = 0.0
+        self.mSoilFertility = None
+        self.mWoolResult = None
+        self.mSeasonalCalendar = None
 
         # Diet calculation properties
         self.mAnimalsMap: dict[str, str] = {} # Corresponds to mAnimalsMap in C++
@@ -771,6 +781,19 @@ class LaModel(QObject, LaSerialisable, LaGuid):
                 self.setCommonLandValue(float(myCommonLandValueText), self.mCommonLandAreaUnits)
             except ValueError:
                 pass
+        myLegumeText = myTopElement.firstChildElement("enableLegumeFertility").text().strip()
+        if myLegumeText:
+            self.mEnableLegumeFertility = myLegumeText.lower() in ("1", "true", "yes")
+        else:
+            self.mEnableLegumeFertility = False
+        myWoolText = myTopElement.firstChildElement("woolTargetKgPerPerson").text().strip()
+        if myWoolText:
+            try:
+                self.mWoolTargetKgPerPerson = max(0.0, float(myWoolText))
+            except ValueError:
+                self.mWoolTargetKgPerPerson = 0.0
+        else:
+            self.mWoolTargetKgPerPerson = 0.0
         return True
 
     # ------------------------------------------------------------------
@@ -901,6 +924,8 @@ class LaModel(QObject, LaSerialisable, LaGuid):
         myString += f'  <specificLandAreaUnits>{self.mSpecificLandAreaUnits.name}</specificLandAreaUnits>\n'
         myString += f'  <specificLandEnergyType>{self.mSpecificLandEnergyType.name}</specificLandEnergyType>\n'
         myString += f'  <herdSize>{self.mHerdSize}</herdSize>\n'
+        myString += f'  <enableLegumeFertility>{1 if self.mEnableLegumeFertility else 0}</enableLegumeFertility>\n'
+        myString += f'  <woolTargetKgPerPerson>{self.mWoolTargetKgPerPerson}</woolTargetKgPerPerson>\n'
         myString += '</model>\n'
         return myString
 

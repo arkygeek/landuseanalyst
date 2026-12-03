@@ -209,6 +209,14 @@ class LaScenarioController(QObject):
         if self.mLivePreview:
             self._mRecalcTimer.start()
 
+    def setEnableLegumeFertility(self, theFlag: bool) -> None:
+        self.mModel.mEnableLegumeFertility = bool(theFlag)
+        self._touched()
+
+    def setWoolTargetKgPerPerson(self, theKgPerPerson: float) -> None:
+        self.mModel.mWoolTargetKgPerPerson = max(0.0, float(theKgPerPerson))
+        self._touched()
+
     # ------------------------------------------------------------------
     # Selections
     # ------------------------------------------------------------------
@@ -580,6 +588,20 @@ class LaScenarioController(QObject):
             + lareports.toHtmlAreaCropTargets(self.mModel)
             + lareports.toHtmlAreaAnimalTargets(self.mModel)
         )
+
+    def seasonalAgronomyHtml(self) -> str:
+        from la.lib import lareports
+
+        if not self.hasResults():
+            return "<p>No results yet.</p>"
+        try:
+            return (
+                lareports.toHtmlSeasonalCalendar(self.mModel, theIncludeCharts=True)
+                + lareports.toHtmlAgronomyAndWool(self.mModel)
+            )
+        except Exception as e:
+            LaUtils.debug.log(f"Seasonal/Agronomy rendering failed: {e}", "Error")
+            return f"<p>Seasonal & Agronomy view unavailable: {e}</p>"
 
     def fullReportHtml(self) -> str:
         from la.lib import lareports

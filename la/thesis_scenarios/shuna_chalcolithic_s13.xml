@@ -24,6 +24,8 @@
   <specificLandAreaUnits>Hectare</specificLandAreaUnits>
   <specificLandEnergyType>KCalories</specificLandEnergyType>
   <herdSize>0</herdSize>
+  <enableLegumeFertility>0</enableLegumeFertility>
+  <woolTargetKgPerPerson>0.0</woolTargetKgPerPerson>
 </model>
   <selectedCrops>
     <selectedCrop cropGuid="a1b2c3d4-e5f6-7890-abcd-ef1234567890" parameterGuid="d9e8c7b6-a5f4-4e3d-b2c1-a0f9e8d7c6b5" />
@@ -308,10 +310,10 @@
   <gestationTime>150</gestationTime>
   <estrousCycle>21</estrousCycle>
   <lactationTime>210</lactationTime>
-  <milk>False</milk>
+  <milk>True</milk>
   <milkGramsPerDay>940</milkGramsPerDay>
   <milkFoodValue>940</milkFoodValue>
-  <fleece>False</fleece>
+  <fleece>True</fleece>
   <fleeceWeightKg>10.0</fleeceWeightKg>
   <imageFile>/tmp/.landuseAnalyst/images/sheep.png</imageFile>
 </animal>
@@ -367,7 +369,7 @@
   <gestationTime>150</gestationTime>
   <estrousCycle>21</estrousCycle>
   <lactationTime>210</lactationTime>
-  <milk>False</milk>
+  <milk>True</milk>
   <milkGramsPerDay>900</milkGramsPerDay>
   <milkFoodValue>940</milkFoodValue>
   <fleece>False</fleece>
@@ -426,7 +428,7 @@
   <gestationTime>279</gestationTime>
   <estrousCycle>21</estrousCycle>
   <lactationTime>240</lactationTime>
-  <milk>False</milk>
+  <milk>True</milk>
   <milkGramsPerDay>6000</milkGramsPerDay>
   <milkFoodValue>940</milkFoodValue>
   <fleece>False</fleece>

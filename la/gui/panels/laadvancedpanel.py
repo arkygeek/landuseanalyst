@@ -51,7 +51,31 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
         self.cboEnergyType.addItems(["KCalories", "TDN"])
         self.cboEnergyType.setToolTip("Energy unit of the specific grazing land food value.")
         myForm.addRow("Land energy unit", self.cboEnergyType)
+
+        self.sbWoolTarget = QgsDoubleSpinBox(self)
+        self.sbWoolTarget.setObjectName("sbWoolTarget")
+        self.sbWoolTarget.setRange(0.0, 20.0)
+        self.sbWoolTarget.setSingleStep(0.25)
+        self.sbWoolTarget.setDecimals(2)
+        self.sbWoolTarget.setSuffix(" kg / person / yr")
+        self.sbWoolTarget.setToolTip(
+            "Optional textile wool target (thesis § 4.2.4 fn. 4.11). "
+            "0.00 = byproduct fleece accounting only; >0 adds dedicated adult wool wethers "
+            "and grazing area when breeding-herd wool falls short."
+        )
+        myForm.addRow("Wool target", self.sbWoolTarget)
         myLayout.addLayout(myForm)
+
+        self.cbEnableLegumeFertility = QCheckBox(
+            "Adjust cereal fallow for legume nitrogen fixation (thesis § 5.5)", self
+        )
+        self.cbEnableLegumeFertility.setObjectName("cbEnableLegumeFertility")
+        self.cbEnableLegumeFertility.setToolTip(
+            "Checked: legume-rich rotations (>=25% pulses) reduce cereal bare fallow down to 0.50x; "
+            "low-legume cereal monocultures (<10% pulses) require up to 1.25x longer fallow. "
+            "Unchecked: soil nitrogen balance is still reported in the Seasonal & Agronomy tab without altering areas."
+        )
+        myLayout.addWidget(self.cbEnableLegumeFertility)
 
         self.cbLivePreview = QCheckBox("Recalculate the diet while I change inputs", self)
         self.cbLivePreview.setObjectName("cbLivePreview")
@@ -67,6 +91,8 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
         self.sbCommonLandValue.valueChanged.connect(lambda _v: self._pushCommonLand())
         self.cboAreaUnits.currentIndexChanged.connect(lambda _i: self._pushCommonLand())
         self.cboEnergyType.currentIndexChanged.connect(self._onEnergyTypeChanged)
+        self.sbWoolTarget.valueChanged.connect(lambda v: self._set(self.mController.setWoolTargetKgPerPerson, v))
+        self.cbEnableLegumeFertility.toggled.connect(lambda v: self._set(self.mController.setEnableLegumeFertility, v))
         self.cbLivePreview.toggled.connect(self.mController.setLivePreview)
         self.pbnDeveloperConsole.clicked.connect(self._openDeveloperConsole)
         self.loadFromController()
@@ -102,6 +128,8 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
             self.sbCommonLandValue.setValue(float(myModel.mCommonLandValue or 0.0))
             self.cboAreaUnits.setCurrentText("Dunum" if myModel.mCommonLandAreaUnits == AreaUnits.Dunum else "Hectare")
             self.cboEnergyType.setCurrentText("TDN" if myModel.mSpecificLandEnergyType == EnergyType.TDN else "KCalories")
+            self.sbWoolTarget.setValue(float(getattr(myModel, "mWoolTargetKgPerPerson", 0.0) or 0.0))
+            self.cbEnableLegumeFertility.setChecked(bool(getattr(myModel, "mEnableLegumeFertility", False)))
             self.cbLivePreview.setChecked(self.mController.mLivePreview)
         finally:
             self._mLoading = False

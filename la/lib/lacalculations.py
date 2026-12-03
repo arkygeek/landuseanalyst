@@ -13,9 +13,67 @@ from typing import Dict, Tuple, TYPE_CHECKING
 from la.lib.lautils import LaUtils
 from la.lib.la import Priority, Status, AreaUnits
 from la.lib.ladietlabels import LaDietLabels
+from la.lib.laagronomy import (
+    analyzeSoilFertility,
+    analyzeWoolProduction,
+    estimatePreLoopCerealFallowMultiplier,
+    isCerealCrop,
+)
+from la.lib.laseasonal import computeSeasonalCalendar
 
 if TYPE_CHECKING:
     from la.lib.lamodel import LaModel
+
+
+def _finalizeAgronomyAndSeasonal(
+    theModel: 'LaModel',
+    theDietLabels: LaDietLabels,
+    theCerealFallowFactor: float = 1.0,
+    theApplyWoolWethers: bool = True,
+) -> None:
+    """Attach soil-fertility, wool/fibre, and 12-month seasonal calendar results."""
+    theModel.mSoilFertility = analyzeSoilFertility(
+        theModel,
+        theEffectiveCerealFallowFactor=theCerealFallowFactor,
+    )
+    myWool = analyzeWoolProduction(theModel)
+    theModel.mWoolResult = myWool
+
+    if theApplyWoolWethers and myWool.mTotalExtraGrazingHa > 0.0:
+        for myGuid, myItem in myWool.mByAnimal.items():
+            if myItem.mExtraGrazingHa <= 0.0 and myItem.mDedicatedWethers <= 0.0:
+                continue
+            theModel.mAreaTargetsAnimalsMap[myGuid] = (
+                float(theModel.mAreaTargetsAnimalsMap.get(myGuid, 0.0)) + myItem.mExtraGrazingHa
+            )
+            if myGuid in theDietLabels.animalAreaTargetsMap:
+                theDietLabels.animalAreaTargetsMap[myGuid] = theModel.mAreaTargetsAnimalsMap[myGuid]
+            if myGuid in theModel.mAnimalCalcReport:
+                myRepText, myPrevArea = theModel.mAnimalCalcReport[myGuid]
+                myUpdatedArea = float(myPrevArea) + myItem.mExtraGrazingHa
+                myUpdatedText = (
+                    myRepText
+                    + f"\nWool Target Wethers Added = {myItem.mDedicatedWethers:.1f} head "
+                    + f"(+{myItem.mExtraFeedMCal:.1f} MCal, +{myItem.mExtraGrazingHa:.2f} Ha)\n"
+                )
+                theModel.mAnimalCalcReport[myGuid] = (myUpdatedText, myUpdatedArea)
+                theModel.mCalcsAnimalsMap[myGuid] = myUpdatedText
+            if myGuid in theModel.mValueMap:
+                theModel.mValueMap[myGuid] = float(theModel.mValueMap[myGuid]) + myItem.mExtraFeedMCal
+            if hasattr(theModel, "mAnimalTotalFeedMCalMap") and myGuid in theModel.mAnimalTotalFeedMCalMap:
+                theModel.mAnimalTotalFeedMCalMap[myGuid] = (
+                    float(theModel.mAnimalTotalFeedMCalMap[myGuid]) + myItem.mExtraFeedMCal
+                )
+            if myGuid in theModel.mAnimalHerdMap:
+                theModel.mAnimalHerdMap[myGuid]["wethers"] = float(myItem.mDedicatedWethers)
+                theModel.mAnimalHerdMap[myGuid]["adults"] = (
+                    float(theModel.mAnimalHerdMap[myGuid].get("adults", 0.0)) + myItem.mDedicatedWethers
+                )
+        theDietLabels.totalLandNeeded = (
+            float(theDietLabels.totalLandNeeded) + myWool.mTotalExtraGrazingHa
+        )
+
+    theModel.mSeasonalCalendar = computeSeasonalCalendar(theModel)
 
 def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
     """
@@ -29,6 +87,8 @@ def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
     theModel.mAnimalCalcReport.clear()
     theModel.mAreaTargetsCropsSownMap = {}
     theModel.mAreaTargetsCropsFallowMap = {}
+    theModel.mAnimalTotalFeedMCalMap = {}
+    theModel.mAnimalFodderMCalMap = {}
     theModel.mFallowMCalPool = 0.0
     theModel.mFallowMCalAllocated = 0.0
     theModel.mFallowMCalResidual = 0.0
@@ -263,6 +323,12 @@ def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
         myAnimalCalcsReportMap[myAnimalGuid] = (myAnimalReport, myAnimalHerdMCalsRequired)
         myAnimalsMap[myAnimalGuid] = myAnimalHerdMCalsRequired
         theModel.mValueMap[myAnimalGuid] = myAnimalHerdMCalsRequired
+        if not hasattr(theModel, "mAnimalTotalFeedMCalMap") or theModel.mAnimalTotalFeedMCalMap is None:
+            theModel.mAnimalTotalFeedMCalMap = {}
+        if not hasattr(theModel, "mAnimalFodderMCalMap") or theModel.mAnimalFodderMCalMap is None:
+            theModel.mAnimalFodderMCalMap = {}
+        theModel.mAnimalTotalFeedMCalMap[myAnimalGuid] = float(myAnimalHerdMCalsRequired1)
+        theModel.mAnimalFodderMCalMap[myAnimalGuid] = float(myAdditionalMCalCounter)
 
         myTotalOffspring = myTotalMaleOffspring * 2.0
         myAdults = myTotalMothers + myBreedingMalesRequired
@@ -299,6 +365,13 @@ def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
     myFirstDairySurplusBool = myDairyMCalorieCounter - myOverallDairyMCals
     myOverallDairySurplusMCals = max(0.0, myFirstDairySurplusBool)
     myMCalsFromFallowCounter = 0.0
+    myCerealFallowFactor = (
+        estimatePreLoopCerealFallowMultiplier(
+            theModel.mCropsMap, LaUtils.getCrop, LaUtils.getCropParameter
+        )
+        if getattr(theModel, "mEnableLegumeFertility", False)
+        else 1.0
+    )
 
     # 4. Crop Loop (C++ lines 1242-1354)
     for myCropGuid, myCropParameterGuid in theModel.mCropsMap.items():
@@ -331,6 +404,8 @@ def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
         myCropAreaTargetAnimals = myAnimalKgAdd / myCropYield if myCropYield > 0 else 0
         
         myRatio = myCropParameter.fallowRatio
+        if myCerealFallowFactor != 1.0 and isCerealCrop(myCrop):
+            myRatio = myRatio * myCerealFallowFactor
         myFallowValue = myCropParameter.fallowValue
         myCropAreaTarget1 = myAdjustedTarget / myCropYield if myCropYield > 0 else 0
         myCropAreaTarget = myCropAreaTarget1 * (myRatio + 1.)
@@ -459,7 +534,12 @@ def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
     myDietLabels.cropAreaTargetsMap = {k: v[1] for k, v in myCropCalcsReportMap.items()}
     
     theModel.mDietLabels = myDietLabels
-    
+    _finalizeAgronomyAndSeasonal(
+        theModel,
+        myDietLabels,
+        theCerealFallowFactor=myCerealFallowFactor,
+        theApplyWoolWethers=True,
+    )
     return myDietLabels
 
 def allocateFallowGrazingLand(theModel: 'LaModel', theFallowMCalsAvailable: float, theAnimalMCalRequirementMap: Dict[str, float]) -> float:
@@ -547,6 +627,8 @@ def _runPlantsFirstCalculations(
 
     theModel.mAreaTargetsCropsSownMap = {}
     theModel.mAreaTargetsCropsFallowMap = {}
+    theModel.mAnimalTotalFeedMCalMap = {}
+    theModel.mAnimalFodderMCalMap = {}
     theModel.mFallowMCalPool = 0.0
     theModel.mFallowMCalAllocated = 0.0
     theModel.mFallowMCalResidual = 0.0
@@ -973,6 +1055,12 @@ def _runPlantsFirstCalculations(
         myAnimalCalcsReportMap[myAnimalGuid] = (myAnimalReport, myAnimalHerdMCalsRequired)
         myAnimalsMap[myAnimalGuid] = myAnimalHerdMCalsRequired
         theModel.mValueMap[myAnimalGuid] = myAnimalHerdMCalsRequired
+        if not hasattr(theModel, "mAnimalTotalFeedMCalMap") or theModel.mAnimalTotalFeedMCalMap is None:
+            theModel.mAnimalTotalFeedMCalMap = {}
+        if not hasattr(theModel, "mAnimalFodderMCalMap") or theModel.mAnimalFodderMCalMap is None:
+            theModel.mAnimalFodderMCalMap = {}
+        theModel.mAnimalTotalFeedMCalMap[myAnimalGuid] = float(myAnimalHerdMCalsRequired1)
+        theModel.mAnimalFodderMCalMap[myAnimalGuid] = float(myAdditionalMCalCounter)
 
         myAdults = myTotalMothers + myBreedingMalesRequired
         myAnimalHerdMap[myAnimalGuid] = {
@@ -1022,6 +1110,13 @@ def _runPlantsFirstCalculations(
             myAnimalCalorieKcalMap[myAnimalGuid] = (myMeatMCal + myDairyMCal) * 1000.0
 
     # Crop Loop
+    myCerealFallowFactor = (
+        estimatePreLoopCerealFallowMultiplier(
+            myCrops, LaUtils.getCrop, LaUtils.getCropParameter
+        )
+        if getattr(theModel, "mEnableLegumeFertility", False)
+        else 1.0
+    )
     for myCropGuid, myCropParameterGuid in myCrops.items():
         myCrop = LaUtils.getCrop(myCropGuid)
         myCropParameter = LaUtils.getCropParameter(myCropParameterGuid)
@@ -1056,6 +1151,8 @@ def _runPlantsFirstCalculations(
         myCropAreaTargetAnimals = myAnimalKgAdd / myCropYield if myCropYield > 0 else 0.0
 
         myRatio = float(myCropParameter.fallowRatio) if myCropParameter else 0.0
+        if myCerealFallowFactor != 1.0 and isCerealCrop(myCrop):
+            myRatio = myRatio * myCerealFallowFactor
         myFallowValue = float(myCropParameter.fallowValue) if myCropParameter else 0.0
         myCropAreaTarget1 = myAdjustedTarget / myCropYield if myCropYield > 0 else 0.0
         myCropAreaTarget = myCropAreaTarget1 * (myRatio + 1.0)
@@ -1176,6 +1273,12 @@ def _runPlantsFirstCalculations(
     myDietLabels.cropAreaTargetsMap = {k: v[1] for k, v in myCropCalcsReportMap.items()}
 
     theModel.mDietLabels = myDietLabels
+    _finalizeAgronomyAndSeasonal(
+        theModel,
+        myDietLabels,
+        theCerealFallowFactor=myCerealFallowFactor,
+        theApplyWoolWethers=True,
+    )
     return myDietLabels
 
 
@@ -1487,6 +1590,12 @@ def doCalcsAnimalsFirstIncludeDairy(theModel: 'LaModel') -> LaDietLabels:
     myDietLabels.mCropCalorieKcalMap      = myCropCalorieKcalMap
 
     theModel.mDietLabels = myDietLabels
+    _finalizeAgronomyAndSeasonal(
+        theModel,
+        myDietLabels,
+        theCerealFallowFactor=1.0,
+        theApplyWoolWethers=False,
+    )
     return myDietLabels
 
 def doCalcsPlantsFirstIncludeDairy(theModel: 'LaModel') -> LaDietLabels:
