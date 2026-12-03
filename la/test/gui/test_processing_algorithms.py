@@ -40,7 +40,15 @@ def test_provider_lists_three_algorithms():
     from la.processing.algorithms import allAlgorithms
 
     myNames = sorted(a.name() for a in allAlgorithms())
-    assert myNames == ["catchment", "microinfrastructure", "patchworkparcels", "thiessen", "walkingroutes", "xtent"]
+    assert myNames == [
+        "agenticsimulation",
+        "catchment",
+        "microinfrastructure",
+        "patchworkparcels",
+        "thiessen",
+        "walkingroutes",
+        "xtent",
+    ]
 
 
 @pytest.mark.usefixtures("qtApp")
@@ -271,3 +279,57 @@ def test_microinfrastructure_on_shuna_window(tmp_path, shunaDemPath, repoRoot):
     finally:
         QgsProject.instance().removeMapLayer(myDemLayer.id())
         QgsProject.instance().removeMapLayer(myCropLayer.id())
+
+
+@pytest.mark.usefixtures("qtApp")
+def test_agentic_simulation_on_shuna_window(tmp_path, shunaDemPath):
+    pytest.importorskip("scipy")
+    from qgis.core import QgsProject, QgsRasterLayer
+    from la.processing.lasimulationalgorithm import LaAgenticSimulationAlgorithm
+
+    myDemPath = str(tmp_path / "dem.tif")
+    myDs = gdal.Open(shunaDemPath)
+    myGt = myDs.GetGeoTransform()
+    myCol = int((SETTLEMENT_X - myGt[0]) / myGt[1]) - 75
+    myRow = int((SETTLEMENT_Y - myGt[3]) / myGt[5]) - 75
+    gdal.Translate(myDemPath, myDs, srcWin=[myCol, myRow, 150, 150], format="GTiff", outputType=gdal.GDT_Float32)
+    myDs = None
+
+    myArablePath = str(tmp_path / "arable.tif")
+    myDem = gdal.Open(myDemPath)
+    myElev = myDem.GetRasterBand(1).ReadAsArray()
+    myOut = gdal.GetDriverByName("GTiff").Create(myArablePath, 150, 150, 1, gdal.GDT_Byte)
+    myOut.SetGeoTransform(myDem.GetGeoTransform())
+    myOut.SetProjection(myDem.GetProjection())
+    myOut.GetRasterBand(1).WriteArray((np.isfinite(myElev) & (myElev <= -100)).astype(np.uint8))
+    myOut = None
+    myDem = None
+
+    myDemLayer = QgsRasterLayer(myDemPath, "dem")
+    myArableLayer = QgsRasterLayer(myArablePath, "arable")
+    QgsProject.instance().addMapLayer(myDemLayer)
+    QgsProject.instance().addMapLayer(myArableLayer)
+    try:
+        myCsvPath = str(tmp_path / "trajectory.csv")
+        myRes, myCtx = _run(LaAgenticSimulationAlgorithm(), {
+            "INPUT_DEM": myDemLayer.id(),
+            "INPUT_ARABLE_MASK": myArableLayer.id(),
+            "INPUT_SETTLEMENT": f"{SETTLEMENT_X},{SETTLEMENT_Y} [EPSG:32636]",
+            "REGIME": 1,
+            "YEARS": 45,
+            "INITIAL_POP": 150,
+            "ANNUAL_GROWTH_RATE": 0.03,
+            "SATELLITE_RADIUS_KM": 0.70,
+            "OUTPUT_FINAL_PARCELS": "memory:",
+            "OUTPUT_HAMLETS": "memory:",
+            "OUTPUT_TRAJECTORY_CSV": myCsvPath,
+        })
+        myParcels = myCtx.getMapLayer(myRes["OUTPUT_FINAL_PARCELS"])
+        myHamlets = myCtx.getMapLayer(myRes["OUTPUT_HAMLETS"])
+        assert myParcels.featureCount() > 100
+        assert myHamlets.featureCount() >= 1
+        assert myRes["FINAL_POP"] > 150
+        assert os.path.exists(myCsvPath)
+    finally:
+        QgsProject.instance().removeMapLayer(myDemLayer.id())
+        QgsProject.instance().removeMapLayer(myArableLayer.id())

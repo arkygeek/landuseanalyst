@@ -18,6 +18,7 @@ def allAlgorithms() -> List[QgsProcessingAlgorithm]:
         ("la.processing.lacatchmentalgorithm", "LaCatchmentAlgorithm"),
         ("la.processing.lapatchworkalgorithm", "LaPatchworkParcelsAlgorithm"),
         ("la.processing.lainfrastructurealgorithm", "LaMicroInfrastructureAlgorithm"),
+        ("la.processing.lasimulationalgorithm", "LaAgenticSimulationAlgorithm"),
         ("la.processing.lathiessenalgorithm", "LaThiessenAlgorithm"),
         ("la.processing.laxtentalgorithm", "LaXtentAlgorithm"),
         ("la.processing.lawalkingroutesalgorithm", "LaWalkingRoutesAlgorithm"),
