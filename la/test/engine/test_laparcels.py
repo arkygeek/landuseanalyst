@@ -222,3 +222,23 @@ def test_shuna_dem_window_late_eb1_crop_mix(shunaDemPath):
     assert {p.mCropName for p in myScat.mParcels} & {"Grapes", "Olives"}
     assert len(myScat.mPolygonsByParcelId) == len(myScat.mParcels)
     assert myBlock.mBoundaryStats.mTotalVulnerableEdgeKm < myScat.mBoundaryStats.mTotalVulnerableEdgeKm
+
+
+def test_distance_graded_parcels_smaller_near_settlement():
+    """Distance-graded parcels yield smaller inner garden plots near settlement than outer ard strips."""
+    myDem, myGt, myCropMask, _, mySettlement = _syntheticValley(theRows=90, theCols=90)
+    myRes = tessellatePatchworkParcels(
+        theDem=myDem,
+        theGeoTransform=myGt,
+        theCropMask=myCropMask,
+        theSettlementXY=mySettlement,
+        theTargetParcelHa=0.75,
+        theHouseholdCount=25,
+        theRegime="scattered",
+        theSeed=42,
+        theDistanceGradedSize=True,
+    )
+    myInnerAreas = [p.mAreaHa for p in myRes.mParcels if p.mDistanceM <= 400.0]
+    myOuterAreas = [p.mAreaHa for p in myRes.mParcels if p.mDistanceM >= 700.0]
+    assert myInnerAreas and myOuterAreas
+    assert (sum(myInnerAreas) / len(myInnerAreas)) < (sum(myOuterAreas) / len(myOuterAreas))

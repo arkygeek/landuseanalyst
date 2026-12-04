@@ -142,6 +142,7 @@ def _chooseInitialSeeds(
     theCols: np.ndarray,
     theParcelCount: int,
     theRng: np.random.Generator,
+    theDensityWeights: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Pick ``theParcelCount`` spatially stratified seed indices into ``theRows``/``theCols``."""
     myTotal = len(theRows)
@@ -154,8 +155,15 @@ def _chooseInitialSeeds(
     # Sort pixels by coarse grid band + small random jitter so stride sampling covers 2-D space
     myJitter = theRng.random(myTotal)
     myOrder = np.lexsort((myJitter, myGridC, myGridR))
-    mySampleIdx = np.unique(np.round(np.linspace(0, myTotal - 1, theParcelCount)).astype(np.int64))
-    myChosen = myOrder[mySampleIdx]
+    if theDensityWeights is None:
+        mySampleIdx = np.unique(np.round(np.linspace(0, myTotal - 1, theParcelCount)).astype(np.int64))
+        myChosen = myOrder[mySampleIdx]
+    else:
+        myW = np.maximum(1e-6, np.asarray(theDensityWeights, dtype=np.float64)[myOrder])
+        myCum = np.cumsum(myW)
+        myTargets = (np.arange(theParcelCount, dtype=np.float64) + 0.5) * (myCum[-1] / float(theParcelCount))
+        mySampleIdx = np.unique(np.clip(np.searchsorted(myCum, myTargets), 0, myTotal - 1).astype(np.int64))
+        myChosen = myOrder[mySampleIdx]
 
     if len(myChosen) < theParcelCount:
         myMask = np.ones(myTotal, dtype=bool)
@@ -304,6 +312,7 @@ def tessellatePatchworkParcels(
     thePerennialMinSlopeDeg: float = 4.0,
     theContourWeight: float = 0.35,
     theSeed: int = 42,
+    theDistanceGradedSize: bool = False,
 ) -> LaPatchworkResult:
     """
     Subdivide a cropland mask on a DEM into contour-aligned manageable parcels,
@@ -339,9 +348,22 @@ def tessellatePatchworkParcels(
     mySlopeVals = mySlopeDeg[myRows, myCols]
 
     # 1. Contour-aligned SLIC-style spatial clustering
-    myParcelCount = max(1, min(myCropPixels, int(round(myTotalCropHa / myTargetHa))))
     myRng = np.random.default_rng(int(theSeed))
-    mySeedIdx = _chooseInitialSeeds(myRows, myCols, myParcelCount, myRng)
+    myDensityWeights = None
+    if theDistanceGradedSize:
+        # Halstead (2014) / Styring et al. (2017): small inner garden plots (~0.35x)
+        # near the settlement grading smoothly to larger outer ard fields (~1.35x).
+        myScale = np.where(
+            myDistM <= 400.0,
+            0.35,
+            np.where(myDistM >= 750.0, 1.35, 0.35 + (myDistM - 400.0) / 350.0),
+        )
+        myDensityWeights = 1.0 / myScale
+        myExpectedParcels = int(round(float(np.sum(myCellAreaHa / np.maximum(myCellAreaHa, myTargetHa * myScale)))))
+        myParcelCount = max(1, min(myCropPixels, myExpectedParcels))
+    else:
+        myParcelCount = max(1, min(myCropPixels, int(round(myTotalCropHa / myTargetHa))))
+    mySeedIdx = _chooseInitialSeeds(myRows, myCols, myParcelCount, myRng, theDensityWeights=myDensityWeights)
 
     myParcelRadiusM = math.sqrt(myTargetHa * 10000.0 / math.pi)
     myElevStd = max(float(np.std(myElevVals)), 1.0)

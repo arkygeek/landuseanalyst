@@ -98,7 +98,42 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
             "and herding vigilance demand."
         )
         myForm.addRow("Field layout", self.cboFieldLayoutRegime)
+
+        self.cboConfinementStrategy = QComboBox(self)
+        self.cboConfinementStrategy.setObjectName("cboConfinementStrategy")
+        self.cboConfinementStrategy.addItem("Night folding / hurdling (fallow)", "night_folding")
+        self.cboConfinementStrategy.addItem("Extensive fallow grazing", "extensive_grazing")
+        self.cboConfinementStrategy.addItem("Stall / corral + inner-ring carting", "stall_corral")
+        self.cboConfinementStrategy.addItem("Pig rooting + autumn folding", "integrated_rooting_folding")
+        self.cboConfinementStrategy.setToolTip(
+            "Livestock confinement regime governing in-situ fallow manuring, NH3 volatilization, "
+            "weed suppression, and wet-soil hoof compaction vs. pig rooting."
+        )
+        myForm.addRow("Animal confinement", self.cboConfinementStrategy)
+
+        self.sbDungDiversionPct = QgsDoubleSpinBox(self)
+        self.sbDungDiversionPct.setObjectName("sbDungDiversionPct")
+        self.sbDungDiversionPct.setRange(0.0, 100.0)
+        self.sbDungDiversionPct.setSingleStep(5.0)
+        self.sbDungDiversionPct.setDecimals(0)
+        self.sbDungDiversionPct.setSuffix(" %")
+        self.sbDungDiversionPct.setToolTip(
+            "Share of collectable corral/stall dung diverted for cooking fuel (tabun cakes) "
+            "and mudbrick/plaster temper rather than returned to cropland."
+        )
+        myForm.addRow("Dung to fuel/temper", self.sbDungDiversionPct)
         myLayout.addLayout(myForm)
+
+        self.cbDistanceGradedParcels = QCheckBox(
+            "Scale parcel size by distance (small inner gardens -> larger outer fields)",
+            self,
+        )
+        self.cbDistanceGradedParcels.setObjectName("cbDistanceGradedParcels")
+        self.cbDistanceGradedParcels.setToolTip(
+            "Places smaller intensive plots (~0.25 ha) near the settlement and larger ard-ploughed "
+            "fields (~1.0 ha) further out (Halstead 2014; Styring et al. 2017)."
+        )
+        myLayout.addWidget(self.cbDistanceGradedParcels)
 
         self.cbEnableLegumeFertility = QCheckBox(
             "Adjust cereal fallow for legume nitrogen fixation (thesis § 5.5)", self
@@ -131,6 +166,11 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
         self.cboFieldLayoutRegime.currentIndexChanged.connect(
             lambda idx: self._set(self.mController.setFieldLayoutRegime, self.cboFieldLayoutRegime.itemData(idx))
         )
+        self.cboConfinementStrategy.currentIndexChanged.connect(
+            lambda idx: self._set(self.mController.setConfinementStrategy, self.cboConfinementStrategy.itemData(idx))
+        )
+        self.sbDungDiversionPct.valueChanged.connect(lambda v: self._set(self.mController.setDungDiversionPct, v))
+        self.cbDistanceGradedParcels.toggled.connect(lambda v: self._set(self.mController.setDistanceGradedParcels, v))
         self.cbEnableLegumeFertility.toggled.connect(lambda v: self._set(self.mController.setEnableLegumeFertility, v))
         self.cbLivePreview.toggled.connect(self.mController.setLivePreview)
         self.pbnDeveloperConsole.clicked.connect(self._openDeveloperConsole)
@@ -173,6 +213,12 @@ class LaAdvancedPanel(QgsCollapsibleGroupBox):
             myRegime = str(getattr(myModel, "mFieldLayoutRegime", "scattered") or "scattered")
             myRegimeIdx = self.cboFieldLayoutRegime.findData(myRegime)
             self.cboFieldLayoutRegime.setCurrentIndex(myRegimeIdx if myRegimeIdx >= 0 else 0)
+            myConf = str(getattr(myModel, "mConfinementStrategy", "night_folding") or "night_folding")
+            myConfIdx = self.cboConfinementStrategy.findData(myConf)
+            self.cboConfinementStrategy.setCurrentIndex(myConfIdx if myConfIdx >= 0 else 0)
+            myDivVal = getattr(myModel, "mDungDiversionPct", 50.0)
+            self.sbDungDiversionPct.setValue(float(50.0 if myDivVal is None else myDivVal))
+            self.cbDistanceGradedParcels.setChecked(bool(getattr(myModel, "mDistanceGradedParcels", False)))
             self.cbEnableLegumeFertility.setChecked(bool(getattr(myModel, "mEnableLegumeFertility", False)))
             self.cbLivePreview.setChecked(self.mController.mLivePreview)
         finally:

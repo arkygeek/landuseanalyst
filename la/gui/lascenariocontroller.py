@@ -236,6 +236,19 @@ class LaScenarioController(QObject):
         self.mModel.mTargetParcelHa = max(0.10, min(5.0, float(theHa)))
         self._touched()
 
+    def setConfinementStrategy(self, theStrategy: str) -> None:
+        from la.lib.lamanuring import normalizeConfinementStrategy
+        self.mModel.mConfinementStrategy = normalizeConfinementStrategy(theStrategy)
+        self._touched()
+
+    def setDungDiversionPct(self, thePct: float) -> None:
+        self.mModel.mDungDiversionPct = max(0.0, min(100.0, float(thePct)))
+        self._touched()
+
+    def setDistanceGradedParcels(self, theFlag: bool) -> None:
+        self.mModel.mDistanceGradedParcels = bool(theFlag)
+        self._touched()
+
     # ------------------------------------------------------------------
     # Selections
     # ------------------------------------------------------------------

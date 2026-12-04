@@ -1151,6 +1151,131 @@ def toHtmlAgronomyAndWool(model: "LaModel") -> str:
         for myWarn in myWool.mWarnings:
             myHtml += f'<p style="margin:4px 4px 6px 4px; font-size:9pt; color:#B71C1C;"><b>Note:</b> {myWarn}</p>'
 
+    myHtml += toHtmlFallowManuring(model, theIncludeCharts=True)
+    return myHtml
+
+
+def _chartSeasonalManureAndCompaction(theManuring) -> str:
+    """Monthly livestock N fate (retained vs volatilized vs off-site) and weed/compaction curves."""
+    from matplotlib.figure import Figure
+
+    myMonths = getattr(theManuring, "mMonths", None) or []
+    if len(myMonths) != 12:
+        return f'<div style="color:{_MUTED}; font-style:italic;">No manuring data.</div>'
+
+    myX = list(range(12))
+    myLabels = [m.mMonthName for m in myMonths]
+    myRetained = [float(m.mRetainedFieldNKg) for m in myMonths]
+    myVolatilized = [float(m.mVolatilizedNKg) for m in myMonths]
+    myOffsite = [float(m.mOffsiteLostNKg) for m in myMonths]
+    myBottomOffsite = [r + v for r, v in zip(myRetained, myVolatilized)]
+    myWeedPct = [float(m.mWeedSuppressionIndex) * 100.0 for m in myMonths]
+    myCompPct = [float(m.mWetCompactionRisk) * 100.0 for m in myMonths]
+
+    myFig = Figure(figsize=(6.8, 3.6), facecolor="white", dpi=100)
+    myAx = myFig.add_subplot(111)
+    myAx.bar(myX, myRetained, width=0.58, color="#2E7D32", alpha=0.88, label="Retained field N (kg)")
+    myAx.bar(myX, myVolatilized, bottom=myRetained, width=0.58, color="#FB8C00", alpha=0.80, label="NH3 volatilized (kg)")
+    myAx.bar(myX, myOffsite, bottom=myBottomOffsite, width=0.58, color="#90A4AE", alpha=0.75, label="Transhumance off-site (kg)")
+    myAx.set_xticks(myX)
+    myAx.set_xticklabels(myLabels, fontsize=8.5)
+    myAx.set_ylabel("Monthly Livestock N Fate (kg N)", fontsize=9, color="#2E4053")
+    myAx.grid(axis="y", alpha=0.25, linestyle=":")
+
+    myAx2 = myAx.twinx()
+    myAx2.plot(myX, myWeedPct, color="#1565C0", marker="s", markersize=3.8, linewidth=1.8, label="Weed suppression (%)")
+    myAx2.plot(myX, myCompPct, color="#C62828", marker="^", markersize=4.0, linewidth=1.8, linestyle="--", label="Wet compaction risk (%)")
+    myAx2.set_ylim(0.0, 108.0)
+    myAx2.set_ylabel("Weed / Compaction Index (%)", fontsize=9, color="#7B241C")
+
+    myHandles1, myLabels1 = myAx.get_legend_handles_labels()
+    myHandles2, myLabels2 = myAx2.get_legend_handles_labels()
+    myAx.legend(
+        myHandles1 + myHandles2,
+        myLabels1 + myLabels2,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.24),
+        ncol=3,
+        fontsize=7.5,
+        frameon=False,
+    )
+    myFig.tight_layout()
+    return _figureToImgTag(myFig)
+
+
+def toHtmlFallowManuring(model: "LaModel", theIncludeCharts: bool = True) -> str:
+    """Fallow grazing manuring, intentional confinement, dung diversion, and soil physics section."""
+    myManuring = getattr(model, "mManuringResult", None)
+    if myManuring is None:
+        return ""
+
+    myHtml = _sectionTitle(
+        "Fallow Grazing Manuring, Confinement & Dung Diversion",
+        _TEAL_HEADER_BG,
+    )
+    if myManuring.mSummaryNote:
+        myHtml += (
+            f'<p style="margin:4px 4px 8px 4px; font-size:9.3pt; color:#2C3E50;">'
+            f"{myManuring.mSummaryNote}</p>"
+        )
+
+    mySoil = getattr(model, "mSoilFertility", None)
+    myWithManureBal = (
+        f"<b>{mySoil.mNitrogenBalanceWithManureKg:+,.0f} kg N/yr</b> (crop + legume + fallow + livestock)"
+        if mySoil is not None
+        else f"+{myManuring.mNetFieldManureNKg:,.0f} kg N/yr livestock N"
+    )
+    mySummaryRows = [
+        ["Confinement / Folding Regime", f"<b>{myManuring.mConfinementLabel}</b>"],
+        ["Dung Diversion (Fuel & Mudbrick Temper)", f"{myManuring.mDungDiversionPct:.0f}% collectable dung -> <b>{myManuring.mDivertedFuelTemperKg:,.0f} kg DM/yr</b> ({myManuring.mDivertedKgPerHousehold:,.0f} kg/hh/yr)"],
+        ["Plant-Available Livestock N Delivered", f"<b>+{myManuring.mNetFieldManureNKg:,.0f} kg N/yr</b> ({myManuring.mDirectFallowFoldingNKg:,.0f} kg direct folding/grazing = {myManuring.mNetManureNKgPerFallowHa:.1f} kg N/fallow ha; {myManuring.mInnerHaloCartedNKg:,.0f} kg inner halo = {myManuring.mInnerHaloNKgPerHa:.1f} kg N/ha)"],
+        ["Nitrogen Losses (Transhumance / NH3)", f"-{myManuring.mOffsiteTranshumanceLostNKg:,.0f} kg N/yr off-site transhumance · -{myManuring.mVolatilizedLostNKg:,.0f} kg N/yr volatilized"],
+        ["Combined Settlement N Balance", myWithManureBal],
+        ["Fallow Weed Suppression & Weeding Saved", f"{myManuring.mWeedSuppressionScore * 100:.0f}% suppression (~{myManuring.mEstimatedWeedingHoursSaved:,.0f} weeding hrs/yr saved)"],
+        ["Wet-Soil Compaction vs. Pig Biological Tillage", f"<b>{myManuring.mCompactionRiskLevel}</b> risk ({myManuring.mSoilCompactionRisk * 100:.0f}%) · Pig tillage offset: {myManuring.mPigTillageOffset * 100:.0f}% · Physical yield mult: <b>{myManuring.mSoilPhysicalYieldMult:.3f}×</b>"],
+    ]
+    myHtml += _styledTable(
+        ["Manuring & Confinement Metric", "Value"],
+        mySummaryRows,
+        theNumericFromColumn=1,
+        theHeaderColor=_TEAL_HEADER_BG,
+    )
+
+    if theIncludeCharts and myManuring.mMonths:
+        myHtml += (
+            '<div align="center" style="margin:8px 0;">'
+            + _chartSeasonalManureAndCompaction(myManuring)
+            + "</div>"
+        )
+
+    if myManuring.mSpeciesBreakdown:
+        mySpRows = []
+        for mySp in myManuring.mSpeciesBreakdown:
+            myCompStr = (
+                f"{mySp.mCompactionEffect:+.2f} (rooting)"
+                if mySp.mCompactionEffect < 0.0
+                else f"{mySp.mCompactionEffect:+.2f}"
+            )
+            mySpRows.append([
+                f"{mySp.mAnimalName} ({mySp.mSpeciesGroup})",
+                f"{mySp.mHeadCount:,.0f}",
+                f"{mySp.mGrossDungDmKg:,.0f}",
+                f"{mySp.mDivertedFuelTemperKg:,.0f}",
+                f"{mySp.mFieldAvailableNKg:,.0f}",
+                f"{mySp.mVolatilizedNKg:,.0f}",
+                f"{mySp.mOffsiteLostNKg:,.0f}",
+                f"{mySp.mWeedContribution:.2f}",
+                myCompStr,
+            ])
+        myHtml += _styledTable(
+            [
+                "Species", "Head", "Dry Dung (kg)", "Fuel/Temper (kg)",
+                "Field N (kg)", "Volat. N (kg)", "Off-site N (kg)", "Weed Role", "Compaction",
+            ],
+            mySpRows,
+            theNumericFromColumn=1,
+            theHeaderColor=_TEAL_HEADER_BG,
+        )
     return myHtml
 
 
@@ -1482,6 +1607,9 @@ def toDict(model: "LaModel") -> Dict:
             "householdSize":          float(getattr(model, "mHouseholdSize", 6.0) or 6.0),
             "fieldLayoutRegime":      str(getattr(model, "mFieldLayoutRegime", "scattered") or "scattered"),
             "targetParcelHa":         float(getattr(model, "mTargetParcelHa", 0.75) or 0.75),
+            "confinementStrategy":    str(getattr(model, "mConfinementStrategy", "night_folding") or "night_folding"),
+            "dungDiversionPct":       float(getattr(model, "mDungDiversionPct", 50.0) if getattr(model, "mDungDiversionPct", None) is not None else 50.0),
+            "distanceGradedParcels":  bool(getattr(model, "mDistanceGradedParcels", False)),
         },
         "dietPortionPercent": {
             "plants":      _safeAttr(myDietLabels, "plantsPortionPct", 0),
@@ -1532,6 +1660,11 @@ def toDict(model: "LaModel") -> Dict:
         "agenticLandscape": (
             model.mAgenticLandscape.toDict()
             if getattr(model, "mAgenticLandscape", None) is not None
+            else None
+        ),
+        "fallowManuring": (
+            model.mManuringResult.toDict()
+            if getattr(model, "mManuringResult", None) is not None
             else None
         ),
     }

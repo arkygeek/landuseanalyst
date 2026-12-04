@@ -6,10 +6,10 @@ from typing import Optional
 from qgis.PyQt.QtCore import QVariant
 from qgis.core import (
     QgsField, QgsFields, QgsGeometry, QgsPointXY, QgsProcessing,
-    QgsProcessingException, QgsProcessingParameterEnum,
-    QgsProcessingParameterFeatureSink, QgsProcessingParameterFileDestination,
-    QgsProcessingParameterNumber, QgsProcessingParameterPoint,
-    QgsProcessingParameterRasterLayer, QgsWkbTypes,
+    QgsProcessingException, QgsProcessingParameterBoolean,
+    QgsProcessingParameterEnum, QgsProcessingParameterFeatureSink,
+    QgsProcessingParameterFileDestination, QgsProcessingParameterNumber,
+    QgsProcessingParameterPoint, QgsProcessingParameterRasterLayer, QgsWkbTypes,
 )
 
 from la.processing.labasealgorithm import LaBaseAlgorithm
@@ -26,6 +26,9 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
     ANNUAL_GROWTH_RATE = "ANNUAL_GROWTH_RATE"
     HOUSEHOLD_SIZE = "HOUSEHOLD_SIZE"
     TARGET_PARCEL_HA = "TARGET_PARCEL_HA"
+    DISTANCE_GRADED_PARCELS = "DISTANCE_GRADED_PARCELS"
+    CONFINEMENT_STRATEGY = "CONFINEMENT_STRATEGY"
+    DUNG_DIVERSION_PCT = "DUNG_DIVERSION_PCT"
     LEGUME_SHARE = "LEGUME_SHARE"
     PERENNIAL_SHARE = "PERENNIAL_SHARE"
     FALLOW_FRACTION = "FALLOW_FRACTION"
@@ -39,6 +42,12 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
     GROUP_ID = "landscape"
 
     _REGIME_KEYS = ("scattered", "generational", "block_fallow")
+    _CONFINEMENT_KEYS = (
+        "extensive_grazing",
+        "night_folding",
+        "stall_corral",
+        "integrated_rooting_folding",
+    )
 
     def name(self) -> str:
         return "agenticsimulation"
@@ -85,6 +94,24 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
         self.addParameter(QgsProcessingParameterNumber(
             self.TARGET_PARCEL_HA, self.tr("Target manageable parcel size (ha)"),
             QgsProcessingParameterNumber.Double, defaultValue=0.75, minValue=0.05, maxValue=10.0))
+        self.addParameter(QgsProcessingParameterBoolean(
+            self.DISTANCE_GRADED_PARCELS,
+            self.tr("Scale parcel size by distance (smaller inner gardens -> larger outer fields)"),
+            defaultValue=False))
+        self.addParameter(QgsProcessingParameterEnum(
+            self.CONFINEMENT_STRATEGY,
+            self.tr("Animal confinement & manuring strategy"),
+            options=[
+                self.tr("Extensive / free fallow grazing"),
+                self.tr("Intentional night folding / hurdling"),
+                self.tr("Stall / corral penning + inner-ring carting"),
+                self.tr("Post-harvest pig rooting + autumn folding"),
+            ],
+            defaultValue=1))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.DUNG_DIVERSION_PCT,
+            self.tr("Collectable dung diverted to fuel / building temper (%)"),
+            QgsProcessingParameterNumber.Double, defaultValue=50.0, minValue=0.0, maxValue=100.0))
         self.addParameter(QgsProcessingParameterNumber(
             self.LEGUME_SHARE, self.tr("Legume share of annual sown area (0..1)"),
             QgsProcessingParameterNumber.Double, defaultValue=0.15, minValue=0.0, maxValue=1.0))
@@ -160,6 +187,12 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
         mySettlementXY = (float(myPoint.x()), float(myPoint.y()))
         myRegimeIdx = self.parameterAsEnum(theParameters, self.REGIME, theContext)
         myRegime = self._REGIME_KEYS[myRegimeIdx] if 0 <= myRegimeIdx < len(self._REGIME_KEYS) else "generational"
+        myConfIdx = self.parameterAsEnum(theParameters, self.CONFINEMENT_STRATEGY, theContext)
+        myConfKey = (
+            self._CONFINEMENT_KEYS[myConfIdx]
+            if 0 <= myConfIdx < len(self._CONFINEMENT_KEYS)
+            else "night_folding"
+        )
 
         try:
             myRes = runAgenticSimulation(
@@ -179,6 +212,9 @@ class LaAgenticSimulationAlgorithm(LaBaseAlgorithm):
                 theFallowFraction=self.parameterAsDouble(theParameters, self.FALLOW_FRACTION, theContext),
                 theSatelliteRadiusThresholdKm=self.parameterAsDouble(theParameters, self.SATELLITE_RADIUS_KM, theContext),
                 theSeed=self.parameterAsInt(theParameters, self.SEED, theContext),
+                theConfinementStrategy=myConfKey,
+                theDungDiversionPct=self.parameterAsDouble(theParameters, self.DUNG_DIVERSION_PCT, theContext),
+                theDistanceGradedParcels=self.parameterAsBool(theParameters, self.DISTANCE_GRADED_PARCELS, theContext),
             )
         except ValueError as e:
             raise QgsProcessingException(str(e))

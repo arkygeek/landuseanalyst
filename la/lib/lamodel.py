@@ -187,6 +187,12 @@ class LaModel(QObject, LaSerialisable, LaGuid):
         self.mTargetParcelHa: float = 0.75
         self.mAgenticLandscape = None
 
+        # Fallow grazing manuring, confinement & dung diversion
+        self.mConfinementStrategy: str = "night_folding"
+        self.mDungDiversionPct: float = 50.0
+        self.mDistanceGradedParcels: bool = False
+        self.mManuringResult = None
+
         # Diet calculation properties
         self.mAnimalsMap: dict[str, str] = {} # Corresponds to mAnimalsMap in C++
         self.mCropsMap: dict = {} # Corresponds to mCropsMap in C++
@@ -821,6 +827,24 @@ class LaModel(QObject, LaSerialisable, LaGuid):
                 self.mTargetParcelHa = 0.75
         else:
             self.mTargetParcelHa = 0.75
+        myConfText = myTopElement.firstChildElement("confinementStrategy").text().strip()
+        if myConfText in ("extensive_grazing", "night_folding", "stall_corral", "integrated_rooting_folding"):
+            self.mConfinementStrategy = myConfText
+        else:
+            self.mConfinementStrategy = "night_folding"
+        myDivText = myTopElement.firstChildElement("dungDiversionPct").text().strip()
+        if myDivText:
+            try:
+                self.mDungDiversionPct = max(0.0, min(100.0, float(myDivText)))
+            except ValueError:
+                self.mDungDiversionPct = 50.0
+        else:
+            self.mDungDiversionPct = 50.0
+        myDistGradedText = myTopElement.firstChildElement("distanceGradedParcels").text().strip()
+        if myDistGradedText:
+            self.mDistanceGradedParcels = myDistGradedText.lower() in ("1", "true", "yes")
+        else:
+            self.mDistanceGradedParcels = False
         return True
 
     # ------------------------------------------------------------------
@@ -956,6 +980,9 @@ class LaModel(QObject, LaSerialisable, LaGuid):
         myString += f'  <householdSize>{self.mHouseholdSize}</householdSize>\n'
         myString += f'  <fieldLayoutRegime>{LaUtils.xmlEncode(self.mFieldLayoutRegime)}</fieldLayoutRegime>\n'
         myString += f'  <targetParcelHa>{self.mTargetParcelHa}</targetParcelHa>\n'
+        myString += f'  <confinementStrategy>{LaUtils.xmlEncode(self.mConfinementStrategy)}</confinementStrategy>\n'
+        myString += f'  <dungDiversionPct>{self.mDungDiversionPct}</dungDiversionPct>\n'
+        myString += f'  <distanceGradedParcels>{1 if self.mDistanceGradedParcels else 0}</distanceGradedParcels>\n'
         myString += '</model>\n'
         return myString
 

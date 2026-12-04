@@ -136,6 +136,8 @@ class LaSoilFertilityResult:
     mEstimatedCerealNitrogenExportKg: float = 0.0
     mNitrogenBalanceKg: float = 0.0
     mNitrogenBalanceKgPerCerealHa: float = 0.0
+    mEstimatedManureNitrogenKg: float = 0.0
+    mNitrogenBalanceWithManureKg: float = 0.0
     mFeedbackEnabled: bool = False
     mEffectiveCerealFallowFactor: float = 1.0
     mRiskLevel: str = "Sustainable"
@@ -157,6 +159,8 @@ class LaSoilFertilityResult:
             "estimatedCerealNitrogenExportKg": round(self.mEstimatedCerealNitrogenExportKg, 1),
             "nitrogenBalanceKg": round(self.mNitrogenBalanceKg, 1),
             "nitrogenBalanceKgPerCerealHa": round(self.mNitrogenBalanceKgPerCerealHa, 2),
+            "estimatedManureNitrogenKg": round(self.mEstimatedManureNitrogenKg, 1),
+            "nitrogenBalanceWithManureKg": round(self.mNitrogenBalanceWithManureKg, 1),
             "feedbackEnabled": self.mFeedbackEnabled,
             "effectiveCerealFallowFactor": round(self.mEffectiveCerealFallowFactor, 3),
             "riskLevel": self.mRiskLevel,

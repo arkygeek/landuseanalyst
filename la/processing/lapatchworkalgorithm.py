@@ -6,10 +6,11 @@ from typing import Dict, Optional
 from qgis.PyQt.QtCore import QVariant
 from qgis.core import (
     QgsField, QgsFields, QgsGeometry, QgsProcessing, QgsProcessingException,
-    QgsProcessingParameterEnum, QgsProcessingParameterFeatureSink,
-    QgsProcessingParameterFile, QgsProcessingParameterNumber,
-    QgsProcessingParameterPoint, QgsProcessingParameterRasterDestination,
-    QgsProcessingParameterRasterLayer, QgsWkbTypes,
+    QgsProcessingParameterBoolean, QgsProcessingParameterEnum,
+    QgsProcessingParameterFeatureSink, QgsProcessingParameterFile,
+    QgsProcessingParameterNumber, QgsProcessingParameterPoint,
+    QgsProcessingParameterRasterDestination, QgsProcessingParameterRasterLayer,
+    QgsWkbTypes,
 )
 
 from la.processing.labasealgorithm import LaBaseAlgorithm
@@ -23,6 +24,7 @@ class LaPatchworkParcelsAlgorithm(LaBaseAlgorithm):
     SCENARIO = "INPUT_SCENARIO"
     REGIME = "REGIME"
     TARGET_PARCEL_HA = "TARGET_PARCEL_HA"
+    DISTANCE_GRADED_PARCELS = "DISTANCE_GRADED_PARCELS"
     HOUSEHOLDS = "HOUSEHOLDS"
     FALLOW_FRACTION = "FALLOW_FRACTION"
     PERENNIAL_FRACTION = "PERENNIAL_FRACTION"
@@ -77,6 +79,10 @@ class LaPatchworkParcelsAlgorithm(LaBaseAlgorithm):
             self.tr("Target manageable parcel size (ha)"),
             QgsProcessingParameterNumber.Double,
             defaultValue=0.75, minValue=0.05, maxValue=10.0))
+        self.addParameter(QgsProcessingParameterBoolean(
+            self.DISTANCE_GRADED_PARCELS,
+            self.tr("Scale parcel size by distance (smaller inner gardens -> larger outer ard strips)"),
+            defaultValue=False))
         self.addParameter(QgsProcessingParameterNumber(
             self.HOUSEHOLDS,
             self.tr("Household count (0 = derive from scenario or cropland area)"),
@@ -206,6 +212,7 @@ class LaPatchworkParcelsAlgorithm(LaBaseAlgorithm):
         myRegimeIdx = self.parameterAsEnum(theParameters, self.REGIME, theContext)
         myRegime = self._REGIME_KEYS[myRegimeIdx] if 0 <= myRegimeIdx < len(self._REGIME_KEYS) else "scattered"
         myTargetParcelHa = self.parameterAsDouble(theParameters, self.TARGET_PARCEL_HA, theContext)
+        myDistanceGraded = self.parameterAsBool(theParameters, self.DISTANCE_GRADED_PARCELS, theContext)
         myHouseholds = self.parameterAsInt(theParameters, self.HOUSEHOLDS, theContext)
         myFallowFraction = self.parameterAsDouble(theParameters, self.FALLOW_FRACTION, theContext)
         myPerennialParam = self.parameterAsDouble(theParameters, self.PERENNIAL_FRACTION, theContext)
@@ -273,6 +280,7 @@ class LaPatchworkParcelsAlgorithm(LaBaseAlgorithm):
                 thePerennialFraction=myPerennialFraction,
                 theContourWeight=myContourWeight,
                 theSeed=mySeed,
+                theDistanceGradedSize=myDistanceGraded,
             )
         except ValueError as e:
             raise QgsProcessingException(str(e))

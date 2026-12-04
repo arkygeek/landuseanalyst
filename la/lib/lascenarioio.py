@@ -127,6 +127,9 @@ def toDict(theModel: LaModel, theSelectedCrops: Dict[str, str], theSelectedAnima
     myDocument["plugin"]["householdSize"] = float(getattr(theModel, "mHouseholdSize", 6.0) or 6.0)
     myDocument["plugin"]["fieldLayoutRegime"] = str(getattr(theModel, "mFieldLayoutRegime", "scattered") or "scattered")
     myDocument["plugin"]["targetParcelHa"] = float(getattr(theModel, "mTargetParcelHa", 0.75) or 0.75)
+    myDocument["plugin"]["confinementStrategy"] = str(getattr(theModel, "mConfinementStrategy", "night_folding") or "night_folding")
+    myDocument["plugin"]["dungDiversionPct"] = float(getattr(theModel, "mDungDiversionPct", 50.0) if getattr(theModel, "mDungDiversionPct", None) is not None else 50.0)
+    myDocument["plugin"]["distanceGradedParcels"] = bool(getattr(theModel, "mDistanceGradedParcels", False))
     if theResults:
         myDocument["results"] = theResults
     return myDocument
@@ -229,6 +232,15 @@ def fromDict(theDocument: Dict) -> Tuple[LaModel, Dict[str, str], Dict[str, str]
     myRegime = str(myPlugin.get("fieldLayoutRegime", "scattered") or "scattered").strip().lower()
     myModel.mFieldLayoutRegime = myRegime if myRegime in ("scattered", "generational", "block_fallow") else "scattered"
     myModel.mTargetParcelHa = max(0.10, min(5.0, float(myPlugin.get("targetParcelHa", 0.75) or 0.75)))
+    myConf = str(myPlugin.get("confinementStrategy", "night_folding") or "night_folding").strip().lower()
+    myModel.mConfinementStrategy = (
+        myConf
+        if myConf in ("extensive_grazing", "night_folding", "stall_corral", "integrated_rooting_folding")
+        else "night_folding"
+    )
+    myDivRaw = myPlugin.get("dungDiversionPct", 50.0)
+    myModel.mDungDiversionPct = max(0.0, min(100.0, float(50.0 if myDivRaw is None else myDivRaw)))
+    myModel.mDistanceGradedParcels = bool(myPlugin.get("distanceGradedParcels", False))
 
     mySelectedCrops = _resolveSelections(
         theDocument.get("crops") or [], LaUtils.getAvailableCrops(), LaUtils.getAvailableCropParameters(), "cropGuid")

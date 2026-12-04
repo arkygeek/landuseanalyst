@@ -183,3 +183,35 @@ def test_shuna_dem_multi_generation_simulation(shunaDemPath):
     assert len(myRes.mSatelliteHamlets) >= 1
     assert any(p.mIsIrrigated for p in myRes.mFinalParcels)
     assert len(myRes.mPolygonsByParcelId) >= len(myRes.mFinalParcels)
+
+
+def test_inner_manuring_halo_and_dung_diversion_soil_n():
+    """Lower dung diversion & inner-halo carting elevate inner-ring soil N over unmanured outer fields."""
+    myDem, myGt, myArable, myGrazing, mySettlement = _syntheticBasin()
+    myCommon = dict(
+        theDem=myDem,
+        theGeoTransform=myGt,
+        theArableMask=myArable,
+        theSettlementXY=mySettlement,
+        theGrazingMask=myGrazing,
+        theYears=35,
+        theInitialPopulation=120,
+        theAnnualGrowthRate=0.02,
+        theConfinementStrategy="stall_corral",
+        theSeed=42,
+    )
+    myManured = runAgenticSimulation(
+        theDungDiversionPct=10.0,
+        theInnerHaloNKgPerHa=18.0,
+        **myCommon,
+    )
+    myDiverted = runAgenticSimulation(
+        theDungDiversionPct=95.0,
+        theInnerHaloNKgPerHa=0.0,
+        **myCommon,
+    )
+    assert myManured.mTrajectory[-1].mMeanSoilNKgHa > myDiverted.mTrajectory[-1].mMeanSoilNKgHa
+    myInner = [p.mSoilNKgHa for p in myManured.mFinalParcels if p.mState != "unclaimed" and p.mDistanceM <= 450.0]
+    myOuter = [p.mSoilNKgHa for p in myManured.mFinalParcels if p.mState != "unclaimed" and p.mDistanceM >= 800.0]
+    assert myInner and myOuter
+    assert (sum(myInner) / len(myInner)) > (sum(myOuter) / len(myOuter))

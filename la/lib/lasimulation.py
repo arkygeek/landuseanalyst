@@ -26,6 +26,7 @@ from la.lib.laagronomy import (
     DEFAULT_FALLOW_N_CREDIT_KG_PER_HA,
     DEFAULT_LEGUME_N_FIXATION_KG_PER_HA,
 )
+from la.lib.lamanuring import normalizeConfinementStrategy
 from la.lib.lainfrastructure import _extractWadisAndCanals
 from la.lib.laparcels import (
     STATE_FALLOW,
@@ -219,10 +220,14 @@ def _computeGini(theValues: List[float]) -> float:
     return float(np.sum((2.0 * myIndex - myN - 1.0) * myArr) / (myN * myTotal))
 
 
-def _parcelYieldMultiplier(theSoilNKgHa: float, theIsIrrigated: bool) -> float:
-    """Map soil mineral/residual N and canal command status to relative yield."""
+def _parcelYieldMultiplier(
+    theSoilNKgHa: float,
+    theIsIrrigated: bool,
+    thePhysicalMult: float = 1.0,
+) -> float:
+    """Map soil mineral/residual N, canal command status, and physical soil health to relative yield."""
     myNitrogenFactor = 0.65 + 0.35 * min(1.0, max(0.0, float(theSoilNKgHa) / 80.0))
-    return myNitrogenFactor * (1.15 if theIsIrrigated else 1.0)
+    return myNitrogenFactor * (1.15 if theIsIrrigated else 1.0) * float(thePhysicalMult)
 
 
 def _precomputeParcelEdges(
@@ -318,6 +323,12 @@ def runAgenticSimulation(
     theSatelliteRadiusThresholdKm: float = 0.90,
     theEnableCanals: bool = True,
     theSeed: int = 42,
+    theConfinementStrategy: str = "night_folding",
+    theDungDiversionPct: float = 50.0,
+    theManureNKgPerFallowHa: Optional[float] = None,
+    theInnerHaloNKgPerHa: float = 0.0,
+    theSoilPhysicalYieldMult: float = 1.0,
+    theDistanceGradedParcels: bool = False,
 ) -> LaSimulationResult:
     """
     Run a multi-year / multi-generation agentic simulation over a DEM arable domain.
@@ -361,6 +372,7 @@ def runAgenticSimulation(
         thePerennialFraction=0.0,
         theFallowFraction=myFallowFrac,
         theSeed=int(theSeed),
+        theDistanceGradedSize=bool(theDistanceGradedParcels),
     )
 
     myPairEdges, myExtEdges = _precomputeParcelEdges(myPatch.mLabelGrid, theGrazingMask, myCellX, myCellY)
@@ -479,13 +491,14 @@ def runAgenticSimulation(
         myClaimedIds = [pid for pid, owner in myOwnerHH.items() if owner > 0]
 
         # B. Soil-yield coupled arable expansion
+        myPhysicalMult = max(0.80, min(1.20, float(theSoilPhysicalYieldMult)))
         if myClaimedIds:
             myMeanYield = sum(
-                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet)
+                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet, myPhysicalMult)
                 for pid in myClaimedIds
             ) / len(myClaimedIds)
         else:
-            myMeanYield = 1.0
+            myMeanYield = myPhysicalMult
 
         myRequiredHa = (myTotalPop * float(theBaseCropHaPerPerson)) / max(myMeanYield, 0.50)
         myClaimedHa = sum(myParcelById[pid].mAreaHa for pid in myClaimedIds)
@@ -623,21 +636,43 @@ def runAgenticSimulation(
             8,
             max(0, int(round((myArableRadiusKm / max(theSatelliteRadiusThresholdKm, 0.3)) * 2.5 + myEdgeKm / 40.0))),
         )
-        myManureBonus = 5.0 if myTransMonths <= 4 else 0.0
+        myResidenceScale = max(0.25, 1.0 - (myTransMonths / 12.0) * 0.70)
+        myDivFrac = max(0.0, min(1.0, float(theDungDiversionPct) / 100.0))
+        myConfKey = normalizeConfinementStrategy(theConfinementStrategy)
+        if theManureNKgPerFallowHa is not None:
+            myFallowManureBonus = min(28.0, max(0.0, float(theManureNKgPerFallowHa)) * (myResidenceScale / 0.75))
+            myInnerHaloRate = max(0.0, float(theInnerHaloNKgPerHa))
+        else:
+            myStrategyFallowBase = {
+                "extensive_grazing": 6.0,
+                "night_folding": 10.5,
+                "stall_corral": 4.0,
+                "integrated_rooting_folding": 12.0,
+            }[myConfKey]
+            myFallowManureBonus = myStrategyFallowBase * (1.0 - 0.55 * myDivFrac) * myResidenceScale
+            myHaloBase = 11.0 if myConfKey == "stall_corral" else 3.0
+            myInnerHaloRate = (
+                float(theInnerHaloNKgPerHa)
+                if theInnerHaloNKgPerHa > 0.0
+                else myHaloBase * (1.0 - 0.80 * myDivFrac)
+            )
 
-        # Apply annual soil N balance + tenure aging
+        # Apply annual soil N balance + inner-halo manuring + tenure aging
         for pid in myClaimedIds:
             myTenureYearsMap[pid] += 1
             myGrp = myCropGroupMap[pid]
+            myDistM = myParcelById[pid].mDistanceM
+            myHaloWeight = 1.0 if myDistM <= 450.0 else max(0.0, 1.0 - (myDistM - 450.0) / 450.0)
+            myHaloAdd = myInnerHaloRate * myHaloWeight
             if myGrp == "cereal":
-                myDeltaN = -DEFAULT_CEREAL_N_EXPORT_KG_PER_HA
+                myDeltaN = -DEFAULT_CEREAL_N_EXPORT_KG_PER_HA + myHaloAdd
             elif myGrp == "legume":
-                myDeltaN = DEFAULT_LEGUME_N_FIXATION_KG_PER_HA
+                myDeltaN = DEFAULT_LEGUME_N_FIXATION_KG_PER_HA + myHaloAdd * 0.35
             elif myGrp == "fallow":
-                myDeltaN = DEFAULT_FALLOW_N_CREDIT_KG_PER_HA + myManureBonus
+                myDeltaN = DEFAULT_FALLOW_N_CREDIT_KG_PER_HA + myFallowManureBonus + myHaloAdd * 0.50
             else:
                 myDeltaN = 0.1 * (90.0 - mySoilNMap[pid])
-            mySoilNMap[pid] = max(20.0, min(140.0, mySoilNMap[pid] + myDeltaN))
+            mySoilNMap[pid] = max(15.0, min(160.0, mySoilNMap[pid] + myDeltaN))
 
         # E. Satellite pastoral hamlet budding & cropland engulfment (thesis pp. 354–355)
         myClaimedCoords = np.asarray(
@@ -743,9 +778,13 @@ def runAgenticSimulation(
         myPerennialHa = sum(myParcelById[pid].mAreaHa for pid in myClaimedIds if myStateMap[pid] == "perennial")
         myMeanSoilN = (sum(mySoilNMap[pid] for pid in myClaimedIds) / len(myClaimedIds)) if myClaimedIds else 90.0
         myMeanYieldEnd = (
-            sum(_parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet) for pid in myClaimedIds) / len(myClaimedIds)
+            sum(
+                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet, myPhysicalMult)
+                for pid in myClaimedIds
+            )
+            / len(myClaimedIds)
             if myClaimedIds
-            else 1.0
+            else myPhysicalMult
         )
         myAbandonedCount = sum(1 for h in myHamlets if not h.mIsActive)
 

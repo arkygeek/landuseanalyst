@@ -20,6 +20,7 @@ from la.lib.laagronomy import (
     isCerealCrop,
 )
 from la.lib.laagentic import analyzeAgenticLandscape
+from la.lib.lamanuring import analyzeFallowManuring
 from la.lib.laseasonal import computeSeasonalCalendar
 
 if TYPE_CHECKING:
@@ -76,6 +77,13 @@ def _finalizeAgronomyAndSeasonal(
 
     theModel.mSeasonalCalendar = computeSeasonalCalendar(theModel)
     theModel.mAgenticLandscape = analyzeAgenticLandscape(theModel)
+    myManuring = analyzeFallowManuring(theModel)
+    theModel.mManuringResult = myManuring
+    if getattr(theModel, "mSoilFertility", None) is not None and myManuring is not None:
+        theModel.mSoilFertility.mEstimatedManureNitrogenKg = float(myManuring.mNetFieldManureNKg)
+        theModel.mSoilFertility.mNitrogenBalanceWithManureKg = (
+            float(theModel.mSoilFertility.mNitrogenBalanceKg) + float(myManuring.mNetFieldManureNKg)
+        )
 
 def doCalcsAnimalsFirstDairySeparate(theModel: 'LaModel') -> LaDietLabels:
     """

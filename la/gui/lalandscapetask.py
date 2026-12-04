@@ -120,6 +120,28 @@ class LaLandscapeTask(QgsTask):
         self._mRegime: str = normalizeFieldLayoutRegime(
             str(getattr(theModel, "mFieldLayoutRegime", "scattered") or "scattered")
         )
+        self._mDistanceGradedParcels: bool = bool(getattr(theModel, "mDistanceGradedParcels", False))
+        self._mConfinementStrategy: str = str(
+            getattr(theModel, "mConfinementStrategy", "night_folding") or "night_folding"
+        )
+        myDivRaw = getattr(theModel, "mDungDiversionPct", 50.0)
+        self._mDungDiversionPct: float = float(50.0 if myDivRaw is None else myDivRaw)
+        myManuring = getattr(theModel, "mManuringResult", None)
+        self._mManureNKgPerFallowHa: Optional[float] = (
+            float(myManuring.mNetManureNKgPerFallowHa)
+            if myManuring is not None and getattr(myManuring, "mFallowHa", 0.0) > 0.0
+            else None
+        )
+        self._mInnerHaloNKgPerHa: float = (
+            float(myManuring.mInnerHaloNKgPerHa)
+            if myManuring is not None
+            else 0.0
+        )
+        self._mSoilPhysicalYieldMult: float = (
+            float(myManuring.mSoilPhysicalYieldMult)
+            if myManuring is not None
+            else 1.0
+        )
 
         (
             self._mCropShares,
@@ -272,6 +294,7 @@ class LaLandscapeTask(QgsTask):
                     theFallowFraction=self._mFallowFraction,
                     thePerennialFraction=self._mPerennialFraction,
                     theSeed=self.mInputs.seed,
+                    theDistanceGradedSize=self._mDistanceGradedParcels,
                 )
                 self.setProgress(65)
 
@@ -329,6 +352,12 @@ class LaLandscapeTask(QgsTask):
                     theFallowFraction=self._mFallowFraction,
                     theSatelliteRadiusThresholdKm=float(self.mInputs.simSatelliteRadiusKm),
                     theSeed=self.mInputs.seed,
+                    theConfinementStrategy=self._mConfinementStrategy,
+                    theDungDiversionPct=self._mDungDiversionPct,
+                    theManureNKgPerFallowHa=self._mManureNKgPerFallowHa,
+                    theInnerHaloNKgPerHa=self._mInnerHaloNKgPerHa,
+                    theSoilPhysicalYieldMult=self._mSoilPhysicalYieldMult,
+                    theDistanceGradedParcels=self._mDistanceGradedParcels,
                 )
             else:
                 self.mErrorText = f"Unknown landscape stage: {myStage}"
