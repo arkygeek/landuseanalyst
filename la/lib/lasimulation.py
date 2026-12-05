@@ -193,6 +193,7 @@ class LaSimulationResult:
     mFinalStateGrid: Optional[np.ndarray] = None
     mGeoTransform: tuple = ()
     mSummaryNote: str = ""
+    mYearlyFrames: List[Dict] = field(default_factory=list)
 
     def toDict(self) -> Dict:
         return {
@@ -204,6 +205,7 @@ class LaSimulationResult:
             "satelliteHamlets": [s.toDict() for s in self.mSatelliteHamlets],
             "finalParcelCount": len(self.mFinalParcels),
             "summaryNote": self.mSummaryNote,
+            "yearlyFrames": self.mYearlyFrames,
         }
 
 
@@ -329,6 +331,7 @@ def runAgenticSimulation(
     theInnerHaloNKgPerHa: float = 0.0,
     theSoilPhysicalYieldMult: float = 1.0,
     theDistanceGradedParcels: bool = False,
+    theFrameStep: int = 0,
 ) -> LaSimulationResult:
     """
     Run a multi-year / multi-generation agentic simulation over a DEM arable domain.
@@ -459,6 +462,12 @@ def runAgenticSimulation(
     myHamlets: List[LaSatelliteHamlet] = []
     myNextHamletId = 1
     myTrajectory: List[LaSimulationYearStats] = []
+    myFrameStep = (
+        max(1, int(theFrameStep))
+        if int(theFrameStep or 0) > 0
+        else (1 if myYears <= 40 else max(1, int(round(myYears / 40.0))))
+    )
+    myYearlyFrames: List[Dict] = []
     myEngulfDistM = max(150.0, 2.5 * max(myCellX, myCellY))
 
     # 2. Annual discrete simulation loop
@@ -809,6 +818,29 @@ def runAgenticSimulation(
             )
         )
 
+        if myYear == 1 or myYear == myYears or (myYear % myFrameStep == 0):
+            myYearlyFrames.append(
+                {
+                    "year": int(myYear),
+                    "parcels": {
+                        str(pid): [
+                            myStateMap.get(pid, "unclaimed"),
+                            round(mySoilNMap.get(pid, 90.0), 1),
+                            round(
+                                _parcelYieldMultiplier(
+                                    mySoilNMap.get(pid, 90.0),
+                                    pid in myIrrigatedSet,
+                                    myPhysicalMult,
+                                ),
+                                2,
+                            ),
+                            int(myOwnerHH.get(pid, 0)),
+                        ]
+                        for pid in myParcelById
+                    },
+                }
+            )
+
     # 3. Finalize snapshots and raster state grid
     myStateCodeLut = np.zeros(max(myParcelById.keys()) + 1, dtype=np.uint8)
     mySnapshots: List[LaFinalParcelSnapshot] = []
@@ -863,4 +895,5 @@ def runAgenticSimulation(
         mFinalStateGrid=myFinalStateGrid,
         mGeoTransform=tuple(theGeoTransform),
         mSummaryNote=myNote,
+        mYearlyFrames=myYearlyFrames,
     )
