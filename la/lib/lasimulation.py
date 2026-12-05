@@ -120,6 +120,8 @@ class LaSimulationYearStats:
     mActiveHamlets: int
     mAbandonedHamlets: int
     mPrestigeGini: float
+    mRainfallIndex: float = 1.0
+    mIsDroughtYear: bool = False
 
     def toDict(self) -> Dict:
         return {
@@ -139,6 +141,8 @@ class LaSimulationYearStats:
             "activeHamlets": int(self.mActiveHamlets),
             "abandonedHamlets": int(self.mAbandonedHamlets),
             "prestigeGini": round(self.mPrestigeGini, 3),
+            "rainfallIndex": round(self.mRainfallIndex, 3),
+            "isDroughtYear": bool(self.mIsDroughtYear),
         }
 
 
@@ -194,12 +198,18 @@ class LaSimulationResult:
     mGeoTransform: tuple = ()
     mSummaryNote: str = ""
     mYearlyFrames: List[Dict] = field(default_factory=list)
+    mClimateRegime: str = "stable"
+    mDroughtYearCount: int = 0
+    mMinYieldMultiplier: float = 1.0
 
     def toDict(self) -> Dict:
         return {
             "regime": self.mRegime,
             "seed": int(self.mSeed),
             "yearsSimulated": int(self.mYearsSimulated),
+            "climateRegime": self.mClimateRegime,
+            "droughtYearCount": int(self.mDroughtYearCount),
+            "minYieldMultiplier": round(self.mMinYieldMultiplier, 3),
             "trajectory": [y.toDict() for y in self.mTrajectory],
             "households": [h.toDict() for h in self.mHouseholds],
             "satelliteHamlets": [s.toDict() for s in self.mSatelliteHamlets],
@@ -207,6 +217,60 @@ class LaSimulationResult:
             "summaryNote": self.mSummaryNote,
             "yearlyFrames": self.mYearlyFrames,
         }
+
+
+CLIMATE_PROFILES: Dict[str, str] = {
+    "stable": "Stable Holocene Baseline",
+    "levantine_variability": "Levantine Inter-Annual Variability",
+    "decadal_droughts": "Recurrent Decadal Drought Cycles",
+    "drought_4_2ka": "4.2 ka BP Multi-Decadal Aridification Pulse",
+}
+
+
+def normalizeClimateRegime(theRegime: str) -> str:
+    """Return canonical climate regime key, falling back to ``'stable'``."""
+    myKey = (theRegime or "").strip().lower()
+    if myKey in CLIMATE_PROFILES:
+        return myKey
+    return "stable"
+
+
+def _generateRainfallSeries(theYears: int, theClimateRegime: str, theSeed: int) -> List[float]:
+    """Generate annual precipitation multiplier series around 1.0 (drought < 0.75)."""
+    myKey = normalizeClimateRegime(theClimateRegime)
+    if myKey == "stable":
+        return [1.0] * theYears
+    myClimateRng = np.random.default_rng(int(theSeed) + 9973)
+    if myKey == "levantine_variability":
+        myRho, mySigma, myLo, myHi = 0.35, 0.22, 0.42, 1.38
+    elif myKey == "decadal_droughts":
+        myRho, mySigma, myLo, myHi = 0.30, 0.16, 0.38, 1.35
+    else:
+        myRho, mySigma, myLo, myHi = 0.35, 0.16, 0.35, 1.30
+
+    myStartPulse = max(2, int(round(0.35 * theYears)))
+    myEndPulse = max(myStartPulse + 3, int(round(0.58 * theYears)))
+    myCenter = 0.5 * (myStartPulse + myEndPulse)
+    myHalfSpan = max(1.0, 0.5 * (myEndPulse - myStartPulse))
+
+    myOut: List[float] = []
+    myPrev = 1.0
+    for yr in range(1, theYears + 1):
+        myEps = float(myClimateRng.normal(0.0, mySigma))
+        myAr = 1.0 + myRho * (myPrev - 1.0) + myEps
+        myVal = myAr
+        if myKey == "decadal_droughts":
+            myPhase = (yr - 1) % 18
+            if myPhase in (15, 16, 17) or (theYears <= 20 and yr in (6, 7, 8)):
+                myVal -= 0.35
+        elif myKey == "drought_4_2ka":
+            if myStartPulse <= yr <= myEndPulse:
+                myShape = math.cos(0.5 * math.pi * min(1.0, abs(yr - myCenter) / myHalfSpan))
+                myVal -= 0.36 * max(0.35, myShape)
+        myClamped = max(myLo, min(myHi, myVal))
+        myOut.append(round(myClamped, 4))
+        myPrev = myAr
+    return myOut
 
 
 def _computeGini(theValues: List[float]) -> float:
@@ -226,10 +290,16 @@ def _parcelYieldMultiplier(
     theSoilNKgHa: float,
     theIsIrrigated: bool,
     thePhysicalMult: float = 1.0,
+    theRainfallIndex: float = 1.0,
 ) -> float:
-    """Map soil mineral/residual N, canal command status, and physical soil health to relative yield."""
+    """Map soil mineral/residual N, canal command status, physical health, and rainfall to relative yield."""
     myNitrogenFactor = 0.65 + 0.35 * min(1.0, max(0.0, float(theSoilNKgHa) / 80.0))
-    return myNitrogenFactor * (1.15 if theIsIrrigated else 1.0) * float(thePhysicalMult)
+    myRain = float(theRainfallIndex)
+    if theIsIrrigated:
+        myRainFactor = max(0.55, min(1.15, 0.70 + 0.30 * myRain))
+    else:
+        myRainFactor = max(0.35, min(1.25, 0.25 + 0.75 * myRain))
+    return myNitrogenFactor * (1.15 if theIsIrrigated else 1.0) * float(thePhysicalMult) * myRainFactor
 
 
 def _precomputeParcelEdges(
@@ -332,6 +402,7 @@ def runAgenticSimulation(
     theSoilPhysicalYieldMult: float = 1.0,
     theDistanceGradedParcels: bool = False,
     theFrameStep: int = 0,
+    theClimateRegime: str = "stable",
 ) -> LaSimulationResult:
     """
     Run a multi-year / multi-generation agentic simulation over a DEM arable domain.
@@ -468,14 +539,25 @@ def runAgenticSimulation(
         else (1 if myYears <= 40 else max(1, int(round(myYears / 40.0))))
     )
     myYearlyFrames: List[Dict] = []
+    myClimateRegime = normalizeClimateRegime(theClimateRegime)
+    myRainfallSeries = _generateRainfallSeries(myYears, myClimateRegime, int(theSeed))
+    myDroughtYears = 0
+    myMinMeanYield = 99.0
     myEngulfDistM = max(150.0, 2.5 * max(myCellX, myCellY))
 
     # 2. Annual discrete simulation loop
     for myYear in range(1, myYears + 1):
+        myRainIdx = myRainfallSeries[myYear - 1]
+        myIsDrought = myRainIdx < 0.75
+        if myIsDrought:
+            myDroughtYears += 1
         # A. Demographic growth, generational inheritance & fissioning
+        myGrowthStep = float(theAnnualGrowthRate)
+        if myRainIdx < 0.68:
+            myGrowthStep -= min(0.035, (0.68 - myRainIdx) * 0.08)
         myNewDaughters: List[LaHouseholdAgent] = []
         for myHh in myHouseholds:
-            myHh.mMembers *= 1.0 + float(theAnnualGrowthRate)
+            myHh.mMembers = max(1.2, myHh.mMembers * (1.0 + myGrowthStep))
             myHh.mAgeYears += 1
             if myHh.mAgeYears >= 28:
                 # Next generation inherits the established lineage core in place
@@ -503,7 +585,7 @@ def runAgenticSimulation(
         myPhysicalMult = max(0.80, min(1.20, float(theSoilPhysicalYieldMult)))
         if myClaimedIds:
             myMeanYield = sum(
-                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet, myPhysicalMult)
+                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet, myPhysicalMult, myRainIdx)
                 for pid in myClaimedIds
             ) / len(myClaimedIds)
         else:
@@ -645,6 +727,8 @@ def runAgenticSimulation(
             8,
             max(0, int(round((myArableRadiusKm / max(theSatelliteRadiusThresholdKm, 0.3)) * 2.5 + myEdgeKm / 40.0))),
         )
+        if myIsDrought:
+            myTransMonths = min(12, myTransMonths + int(round((0.80 - myRainIdx) * 8.0)))
         myResidenceScale = max(0.25, 1.0 - (myTransMonths / 12.0) * 0.70)
         myDivFrac = max(0.0, min(1.0, float(theDungDiversionPct) / 100.0))
         myConfKey = normalizeConfinementStrategy(theConfinementStrategy)
@@ -667,6 +751,7 @@ def runAgenticSimulation(
             )
 
         # Apply annual soil N balance + inner-halo manuring + tenure aging
+        myMinScale = (0.60 + 0.40 * min(1.10, myRainIdx)) if myRainIdx < 1.0 else 1.0
         for pid in myClaimedIds:
             myTenureYearsMap[pid] += 1
             myGrp = myCropGroupMap[pid]
@@ -678,7 +763,7 @@ def runAgenticSimulation(
             elif myGrp == "legume":
                 myDeltaN = DEFAULT_LEGUME_N_FIXATION_KG_PER_HA + myHaloAdd * 0.35
             elif myGrp == "fallow":
-                myDeltaN = DEFAULT_FALLOW_N_CREDIT_KG_PER_HA + myFallowManureBonus + myHaloAdd * 0.50
+                myDeltaN = (DEFAULT_FALLOW_N_CREDIT_KG_PER_HA + myFallowManureBonus + myHaloAdd * 0.50) * myMinScale
             else:
                 myDeltaN = 0.1 * (90.0 - mySoilNMap[pid])
             mySoilNMap[pid] = max(15.0, min(160.0, mySoilNMap[pid] + myDeltaN))
@@ -788,13 +873,15 @@ def runAgenticSimulation(
         myMeanSoilN = (sum(mySoilNMap[pid] for pid in myClaimedIds) / len(myClaimedIds)) if myClaimedIds else 90.0
         myMeanYieldEnd = (
             sum(
-                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet, myPhysicalMult)
+                _parcelYieldMultiplier(mySoilNMap[pid], pid in myIrrigatedSet, myPhysicalMult, myRainIdx)
                 for pid in myClaimedIds
             )
             / len(myClaimedIds)
             if myClaimedIds
             else myPhysicalMult
         )
+        if myMeanYieldEnd < myMinMeanYield:
+            myMinMeanYield = myMeanYieldEnd
         myAbandonedCount = sum(1 for h in myHamlets if not h.mIsActive)
 
         myTrajectory.append(
@@ -815,6 +902,8 @@ def runAgenticSimulation(
                 mActiveHamlets=len(myActiveHamlets),
                 mAbandonedHamlets=myAbandonedCount,
                 mPrestigeGini=myGini,
+                mRainfallIndex=myRainIdx,
+                mIsDroughtYear=myIsDrought,
             )
         )
 
@@ -831,6 +920,7 @@ def runAgenticSimulation(
                                     mySoilNMap.get(pid, 90.0),
                                     pid in myIrrigatedSet,
                                     myPhysicalMult,
+                                    myRainIdx,
                                 ),
                                 2,
                             ),
@@ -844,6 +934,8 @@ def runAgenticSimulation(
     # 3. Finalize snapshots and raster state grid
     myStateCodeLut = np.zeros(max(myParcelById.keys()) + 1, dtype=np.uint8)
     mySnapshots: List[LaFinalParcelSnapshot] = []
+    myLastRain = myRainfallSeries[-1] if myRainfallSeries else 1.0
+    myPhysicalMultFinal = max(0.80, min(1.20, float(theSoilPhysicalYieldMult)))
     for pid in myParcelDistOrder:
         myP = myParcelById[pid]
         mySt = myStateMap[pid]
@@ -864,7 +956,7 @@ def runAgenticSimulation(
                 mCropGroup=myCropGroupMap[pid],
                 mIsIrrigated=myIsIrr,
                 mSoilNKgHa=mySoilN,
-                mYieldMultiplier=_parcelYieldMultiplier(mySoilN, myIsIrr),
+                mYieldMultiplier=_parcelYieldMultiplier(mySoilN, myIsIrr, myPhysicalMultFinal, myLastRain),
                 mAreaHa=myP.mAreaHa,
                 mDistanceM=myP.mDistanceM,
                 mCentroidX=myP.mCentroidX,
@@ -874,13 +966,18 @@ def runAgenticSimulation(
 
     myFinalStateGrid = myStateCodeLut[myPatch.mLabelGrid]
     myLast = myTrajectory[-1]
+    myClimateNote = (
+        f", climate '{myClimateRegime}' ({myDroughtYears} drought yrs, min yield {myMinMeanYield:.2f}x)"
+        if myClimateRegime != "stable"
+        else ""
+    )
     myNote = (
         f"Simulated {myYears} years under '{myRegime}' tenure: population {myInitPop} -> {myLast.mPopulation} "
         f"({myLast.mHouseholdCount} households), cultivated {myLast.mCultivatedHa:.1f} ha, "
         f"mean soil N {myLast.mMeanSoilNKgHa:.1f} kg/ha (yield {myLast.mMeanYieldMultiplier:.2f}x), "
         f"conflict edge {myLast.mVulnerableEdgeKm:.1f} km, "
         f"{myLast.mActiveHamlets} active / {myLast.mAbandonedHamlets} engulfed satellite hamlets, "
-        f"prestige Gini {myLast.mPrestigeGini:.3f}."
+        f"prestige Gini {myLast.mPrestigeGini:.3f}{myClimateNote}."
     )
 
     return LaSimulationResult(
@@ -896,4 +993,7 @@ def runAgenticSimulation(
         mGeoTransform=tuple(theGeoTransform),
         mSummaryNote=myNote,
         mYearlyFrames=myYearlyFrames,
+        mClimateRegime=myClimateRegime,
+        mDroughtYearCount=myDroughtYears,
+        mMinYieldMultiplier=myMinMeanYield if myMinMeanYield < 90.0 else 1.0,
     )

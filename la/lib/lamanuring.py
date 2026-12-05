@@ -23,6 +23,10 @@ if TYPE_CHECKING:  # pragma: no cover
 
 DEFAULT_CONFINEMENT_STRATEGY = "night_folding"
 DEFAULT_DUNG_DIVERSION_PCT = 50.0
+DEFAULT_HOUSEHOLD_WOOD_FUEL_KG_YR = 2800.0
+FUEL_SHARE_OF_DIVERTED_DUNG = 0.85
+DUNG_TO_WOOD_MASS_RATIO = 0.82
+DEFAULT_WOODLAND_YIELD_KG_PER_HA_YR = 1200.0
 
 CONFINEMENT_STRATEGIES: Dict[str, str] = {
     "extensive_grazing": "Extensive / free fallow grazing",
@@ -244,6 +248,15 @@ class LaFallowManuringResult:
     mPigTillageOffset: float = 0.0
     mSoilPhysicalYieldMult: float = 1.0
 
+    # Manure-to-woodland fuel trade-off coupling
+    mHouseholdWoodDemandKgYr: float = 0.0
+    mWoodOffsetByDungKgYr: float = 0.0
+    mFuelDemandMetByDungPct: float = 0.0
+    mNetWoodHarvestKgYr: float = 0.0
+    mWoodlandSavedHaYr: float = 0.0
+    mWoodlandRequiredHaYr: float = 0.0
+    mNitrogenSacrificedPerWoodHaKg: float = 0.0
+
     mSpeciesBreakdown: List[LaSpeciesManureBreakdown] = field(default_factory=list)
     mMonths: List[LaMonthlyManureProfile] = field(default_factory=list)
     mSummaryNote: str = ""
@@ -276,6 +289,13 @@ class LaFallowManuringResult:
             "compactionRiskLevel": self.mCompactionRiskLevel,
             "pigTillageOffset": round(self.mPigTillageOffset, 3),
             "soilPhysicalYieldMult": round(self.mSoilPhysicalYieldMult, 3),
+            "householdWoodDemandKgYr": round(self.mHouseholdWoodDemandKgYr, 1),
+            "woodOffsetByDungKgYr": round(self.mWoodOffsetByDungKgYr, 1),
+            "fuelDemandMetByDungPct": round(self.mFuelDemandMetByDungPct, 1),
+            "netWoodHarvestKgYr": round(self.mNetWoodHarvestKgYr, 1),
+            "woodlandSavedHaYr": round(self.mWoodlandSavedHaYr, 2),
+            "woodlandRequiredHaYr": round(self.mWoodlandRequiredHaYr, 2),
+            "nitrogenSacrificedPerWoodHaKg": round(self.mNitrogenSacrificedPerWoodHaKg, 2),
             "speciesBreakdown": [s.toDict() for s in self.mSpeciesBreakdown],
             "months": [m.toDict() for m in self.mMonths],
             "summaryNote": self.mSummaryNote,
@@ -599,6 +619,26 @@ def analyzeFallowManuring(theModel: "LaModel") -> LaFallowManuringResult:
     myInnerHaloArea = max(10.0, min(65.0, 0.25 * max(myFallowHa + myCerealSownHa, 40.0)))
     myResult.mInnerHaloNKgPerHa = myResult.mInnerHaloCartedNKg / myInnerHaloArea
 
+    # Manure-to-woodland fuel coupling: burned dung offsets household firewood harvest
+    myWoodDemand = myHouseholdCount * DEFAULT_HOUSEHOLD_WOOD_FUEL_KG_YR
+    myWoodOffset = min(
+        myWoodDemand,
+        myResult.mDivertedFuelTemperKg * FUEL_SHARE_OF_DIVERTED_DUNG * DUNG_TO_WOOD_MASS_RATIO,
+    )
+    myFuelMetPct = (100.0 * myWoodOffset / myWoodDemand) if myWoodDemand > 0.0 else 0.0
+    myNetWood = max(0.0, myWoodDemand - myWoodOffset)
+    myWoodSavedHa = myWoodOffset / DEFAULT_WOODLAND_YIELD_KG_PER_HA_YR
+    myWoodReqHa = myNetWood / DEFAULT_WOODLAND_YIELD_KG_PER_HA_YR
+    myNPerWoodHa = (myResult.mDivertedDungNKg / myWoodSavedHa) if myWoodSavedHa > 0.0 else 0.0
+
+    myResult.mHouseholdWoodDemandKgYr = myWoodDemand
+    myResult.mWoodOffsetByDungKgYr = myWoodOffset
+    myResult.mFuelDemandMetByDungPct = myFuelMetPct
+    myResult.mNetWoodHarvestKgYr = myNetWood
+    myResult.mWoodlandSavedHaYr = myWoodSavedHa
+    myResult.mWoodlandRequiredHaYr = myWoodReqHa
+    myResult.mNitrogenSacrificedPerWoodHaKg = myNPerWoodHa
+
     # Build 12-month profile list
     for myMIdx in range(12):
         myB = myMonthBuckets[myMIdx]
@@ -630,6 +670,8 @@ def analyzeFallowManuring(theModel: "LaModel") -> LaFallowManuringResult:
         f"{myResult.mInnerHaloNKgPerHa:.1f} kg N/ha halo). "
         f"Transhumance exports {myResult.mOffsiteTranshumanceLostNKg:,.0f} kg N off-site and seasonal NH3 "
         f"volatilization claims {myResult.mVolatilizedLostNKg:,.0f} kg N; weed suppression is "
-        f"{myResult.mWeedSuppressionScore * 100:.0f}% with {myResult.mCompactionRiskLevel} wet compaction risk."
+        f"{myResult.mWeedSuppressionScore * 100:.0f}% with {myResult.mCompactionRiskLevel} wet compaction risk. "
+        f"Burned dung meets {myResult.mFuelDemandMetByDungPct:.0f}% of household fuel need "
+        f"(sparing {myResult.mWoodlandSavedHaYr:.1f} ha/yr woodland at {myResult.mNitrogenSacrificedPerWoodHaKg:.1f} kg N sacrificed/ha spared)."
     )
     return myResult
