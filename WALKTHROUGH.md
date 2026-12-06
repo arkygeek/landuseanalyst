@@ -101,6 +101,14 @@ algorithms that take a point layer of settlements:
 
 They run in batch mode and the graphical modeller like any other algorithm.
 
+## 3c. Stage 1–4B Agronomy, Manuring & Multi-Year Simulator
+
+In the **Landscape** tab of the results dock (and programmatically via `la.lib.lamanuring`, `laparcels`, `lainfrastructure`, `lasimulation`, and `laregional_agentic`):
+
+- Compare **confinement & manuring strategies** (*Extensive grazing*, *Night folding*, *Stall/corral + carting*, *Pig rooting + autumn folding*), livestock-specific dung N retention, and woodland fuel offset (`0–100%` dung diversion).
+- Generate **Stage 2 contour patchwork parcels** and **Stage 3 canals, footpaths, and droveways** to measure crop-to-fallow exposure across *Scattered*, *Generational Rings*, and *Block-Fallow* tenure regimes.
+- Run **Stage 4 100-year simulations** with paleoclimate regimes (`stable`, `levantine_variability`, `decadal_droughts`, `drought_4_2ka`) and **Stage 4B regional pasture competition** across nearby tells.
+
 ## 4. Save your own scenario
 
 Change anything, press **Save as…**, and reopen it later from **Recent**. The

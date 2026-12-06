@@ -29,6 +29,13 @@ version at <https://la.arkygeek.com>
 - **Thesis parity** pinned by tests (Shuna Chalcolithic S01: 91,250 MCal/yr,
   191.91 Ha cropland, 82.36 Ha grazing; Shuna catchment 1328.125 s /
   49.14 Ha).
+- **Stage 1–4B Landscape Ecology & Dynamic Simulator** (`la.lib.laagronomy`,
+  `lamanuring`, `laparcels`, `lainfrastructure`, `lasimulation`,
+  `laregional_agentic`): legume nitrogen fixation & fallow-grazing manuring
+  with household woodland-fuel trade-offs, contour-aligned patchwork parcels,
+  gravity-fed canals/droveways/footpaths, 100-year paleoclimate drought shocks
+  (including the 4.2 ka BP pulse) with yearly snapshot frames, and multi-site
+  regional pasture competition.
 
 ## Requirements
 
